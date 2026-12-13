@@ -18,12 +18,13 @@ export interface DragState {
 
 /**
  * Index de dépôt dans un conteneur : avant le premier élément portant attribute
- * (par défaut data-task-id) dont le milieu est sous la souris. Les éléments glissés sont ignorés.
+ * (par défaut data-task-id) dont le milieu est sous la souris. Les éléments glissés sont ignorés,
+ * ainsi que les sous-tâches (data-parent-id) : les positions ne comptent que les tâches normales.
  */
 export function computeDropIndex(
     container: HTMLElement, mouseY: number, dragIds: string[], attribute: string = 'data-task-id',
 ): number {
-    const items = Array.from(container.querySelectorAll<HTMLElement>(`[${attribute}]`))
+    const items = Array.from(container.querySelectorAll<HTMLElement>(`[${attribute}]:not([data-parent-id])`))
         .filter(item => !dragIds.includes(item.getAttribute(attribute) ?? ''))
 
     for (let i = 0; i < items.length; i++) {

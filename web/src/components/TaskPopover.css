@@ -190,6 +190,118 @@ select.pop-input {
     outline: none;
 }
 
+/* --- Sous-tâches (9-2) ------------------------------------------------------- */
+
+.pop-label-count {
+    margin-left: 6px;
+    font-variant-numeric: tabular-nums;
+}
+
+.pop-subtasks {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.pop-subtask {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+}
+
+.pop-subtask .pop-check {
+    width: 16px;
+    height: 16px;
+}
+
+/* Titre d'une sous-tâche : ouvre son overlay */
+.pop-subtask-title {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    margin-left: -2px;
+    border-radius: var(--radius-sm);
+    text-align: left;
+    color: var(--text);
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pop-subtask-title:hover {
+    background: var(--hover);
+}
+
+.pop-subtask.done .pop-subtask-title {
+    color: var(--done);
+    text-decoration: line-through;
+}
+
+/* « + Ajouter une sous-tâche » : même style que l'ajout d'un tag */
+.pop-subtask-add {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    padding: 5px 8px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+}
+
+.pop-subtask-add input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: none;
+    outline: none;
+    color: var(--text);
+    font-size: 13px;
+}
+
+/* Sous-tâche : son parent et « Retirer du parent » */
+.pop-parent {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pop-parent-title {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--tag-bg);
+    text-align: left;
+    color: var(--text);
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+button.pop-parent-title:hover {
+    background: var(--hover);
+}
+
+.pop-detach {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.pop-detach:hover {
+    background: var(--hover);
+    color: var(--text);
+}
+
 .pop-notes {
     min-height: 80px;
     padding: 8px 10px;
@@ -308,4 +420,19 @@ select.pop-input {
 
 .TaskPopover.sheet .pop-delete {
     min-height: 44px;
+}
+
+/* Sous-tâches en panneau du bas : cibles plus grandes, champs en 16 px (sinon iOS zoome) */
+.TaskPopover.sheet .pop-subtask {
+    min-height: 40px;
+}
+
+.TaskPopover.sheet .pop-subtask-title,
+.TaskPopover.sheet .pop-subtask-add input,
+.TaskPopover.sheet .pop-parent-title {
+    font-size: 16px;
+}
+
+.TaskPopover.sheet .pop-subtask-add {
+    min-height: 40px;
 }

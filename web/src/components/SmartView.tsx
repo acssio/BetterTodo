@@ -104,6 +104,7 @@ export class SmartView extends React.Component<SmartViewProps> {
                                 tapToOpen={this.props.mobile}
                                 selecting={this.props.selectedTaskIds.length > 0}
                                 listBadge={task.list}
+                                parentTitle={task.parent_title}
                                 onToggle={this.props.onToggle}
                                 onOpen={this.props.onOpen}
                                 onRename={this.props.onRename}

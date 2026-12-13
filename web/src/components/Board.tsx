@@ -1,5 +1,7 @@
 import * as React from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import type { BoardGroup, Task } from '../api/types'
+import { subtaskProgress } from '../utils/board'
 import { scrollEdges, type ScrollEdges } from '../utils/scrollEdges'
 import type { TaskViewProps } from './actions'
 import { AddTask } from './AddTask'
@@ -87,8 +89,53 @@ export class Board extends React.Component<TaskViewProps, BoardState> {
     onPreviousClick = (): void => this.scrollByColumn(-1)
     onNextClick = (): void => this.scrollByColumn(1)
 
+    /** Une tâche normale suivie de ses sous-tâches (les faites seulement si la liste les montre). */
+    private renderTask(group: BoardGroup, task: Task, dragging: boolean): React.ReactNode {
+        const children = group.subtasks.filter(t => t.parent_id === task.id)
+        const shown = this.props.board.list.show_done ? children : children.filter(t => !t.done)
+        return (
+            <React.Fragment key={task.id}>
+                {this.renderCard(task, dragging, subtaskProgress(children))}
+                {shown.map(child => this.renderCard(child, dragging))}
+            </React.Fragment>
+        )
+    }
+
+    /** Une carte : tâche normale (avec le compteur de ses sous-tâches) ou sous-tâche (sans progress). */
+    private renderCard(task: Task, dragging: boolean, progress?: { done: number, total: number }): React.ReactNode {
+        const { urgencyLevels, actions, openTaskId, selectedTaskIds } = this.props
+        const subtask = task.parent_id !== null
+        return (
+            <TaskCard
+                key={task.id}
+                task={task}
+                urgency={urgencyLevels.find(level => level.id === task.urgency_id)}
+                opened={task.id === openTaskId}
+                selected={selectedTaskIds.includes(task.id)}
+                menuOpen={task.id === this.props.menuTaskId}
+                dragging={dragging}
+                subtask={subtask}
+                progress={progress}
+                tapToOpen={this.props.mobile}
+                selecting={selectedTaskIds.length > 0}
+                onTouchDragStart={this.props.mobile && !subtask ? actions.touchDragStart : undefined}
+                onTouchDragMove={actions.touchDragMove}
+                onTouchDragEnd={actions.touchDragEnd}
+                onToggle={actions.toggleTask}
+                onOpen={actions.openTask}
+                onRename={actions.renameTask}
+                onToggleSelection={actions.toggleSelection}
+                onSelectRange={actions.selectRange}
+                onOpenMenu={actions.openTaskMenu}
+                onStartEditing={actions.startEditing}
+                onDragStart={actions.startTaskDrag}
+                onDragEnd={actions.endTaskDrag}
+            />
+        )
+    }
+
     render(): React.ReactNode {
-        const { board, urgencyLevels, actions, openTaskId, selectedTaskIds, drag } = this.props
+        const { board, actions, drag } = this.props
         const { edges } = this.state
         const leftHidden = edges === 'left' || edges === 'both'
         const rightHidden = edges === 'right' || edges === 'both'
@@ -123,31 +170,7 @@ export class Board extends React.Component<TaskViewProps, BoardState> {
                             actions={actions}
                             header={<GroupHeader group={group} actions={actions} />}
                             footer={<AddTask groupId={group.id} actions={actions} />}
-                            renderTask={(task, dragging) => (
-                                <TaskCard
-                                    key={task.id}
-                                    task={task}
-                                    urgency={urgencyLevels.find(level => level.id === task.urgency_id)}
-                                    opened={task.id === openTaskId}
-                                    selected={selectedTaskIds.includes(task.id)}
-                                    menuOpen={task.id === this.props.menuTaskId}
-                                    dragging={dragging}
-                                    tapToOpen={this.props.mobile}
-                                    selecting={selectedTaskIds.length > 0}
-                                    onTouchDragStart={this.props.mobile ? actions.touchDragStart : undefined}
-                                    onTouchDragMove={actions.touchDragMove}
-                                    onTouchDragEnd={actions.touchDragEnd}
-                                    onToggle={actions.toggleTask}
-                                    onOpen={actions.openTask}
-                                    onRename={actions.renameTask}
-                                    onToggleSelection={actions.toggleSelection}
-                                    onSelectRange={actions.selectRange}
-                                    onOpenMenu={actions.openTaskMenu}
-                                    onStartEditing={actions.startEditing}
-                                    onDragStart={actions.startTaskDrag}
-                                    onDragEnd={actions.endTaskDrag}
-                                />
-                            )}
+                            renderTask={(task, dragging) => this.renderTask(group, task, dragging)}
                         />
                     ))}
 

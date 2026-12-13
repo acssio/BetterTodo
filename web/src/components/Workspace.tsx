@@ -1,13 +1,14 @@
 import * as React from 'react'
-import { PanelRightOpen, SquareCheck, SquareMinus, Trash2, X } from 'lucide-react'
+import { ListIndentDecrease, PanelRightOpen, SquareCheck, SquareMinus, Trash2, X } from 'lucide-react'
 import { api, ApiError } from '../api/ApiClient'
 import type {
     Board as BoardData, BoardGroup, DueCounts, DueTask, Folder, Group, ListChanges, ListView, SmartList, Task, TaskChanges,
     TodoList, UrgencyLevel, User,
 } from '../api/types'
 import {
-    appendTask, boardWithGroup, boardWithTask, countDoneTasks, countOpenTasks, dropAnchor, findTask, hideDoneTasks,
-    moveTask, multiMovePositions, placeTask, removeTask, replaceTask,
+    appendTask, boardWithGroup, boardWithTask, clearDoneTasks, countDoneTasks, countOpenTasks, deleteTaskAndSubtasks,
+    displayOrder, dropAnchor, findTask, hideDoneTasks, moveTask, multiMovePositions, placeTask, replaceTask, setDone,
+    setParent, subtasksOf,
 } from '../utils/board'
 import { todayIso } from '../utils/dates'
 import { AUTO_SCROLL, autoScrollSpeed, computeDropIndex, sideEdge, type DragState, type DropTarget } from '../utils/dragDrop'
@@ -404,8 +405,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         if (!pane) return
         let ids: string[] = []
         if (pane.board) {
-            const board = pane.board.list.show_done ? pane.board : hideDoneTasks(pane.board)
-            ids = board.groups.flatMap(group => group.tasks.map(task => task.id))
+            ids = displayOrder(pane.board, pane.board.list.show_done) // Sous-tâches comprises
         } else if (pane.due) {
             ids = pane.due.map(task => task.id)
         }
@@ -446,12 +446,15 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
             .map(id => this.findAnyTask(id))
             .filter(task => task !== undefined)
             .filter(task => task.group_id !== place.groupId) // Déjà dans ce groupe : on ne touche à rien
+        // Une sous-tâche dont le parent est aussi déplacé le suit déjà : pas de requête pour elle
+        const moved = tasks.filter(task => !tasks.some(other => other.id === task.parent_id))
+        const children = moved.map(task => this.subtasksEverywhere(task.id))
 
         this.setState({ moveOpen: false, selectedTaskIds: [] })
-        this.updateBoards(board => tasks.reduce((b, task) => placeTask(b, task, place.groupId, Number.MAX_SAFE_INTEGER), board))
+        this.updateBoards(board => moved.reduce((b, task, i) => placeTask(b, task, place.groupId, Number.MAX_SAFE_INTEGER, children[i]), board))
 
         try {
-            for (const task of tasks) {
+            for (const task of moved) {
                 await api.updateTask(task.id, { group_id: place.groupId })
             }
             const count = tasks.length
@@ -738,8 +741,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     toggleTask = async (task: Task): Promise<void> => {
         const done = !task.done
-        this.updateBoards(board => replaceTask(board, { ...task, done }))
-        this.updateDue(tasks => tasks.map(t => (t.id === task.id ? { ...t, done } : t)))
+        this.updateBoards(board => setDone(board, task.id, done)) // Cocher coche aussi les sous-tâches
+        this.updateDue(tasks => tasks.map(t => (t.id === task.id || (done && t.parent_id === task.id) ? { ...t, done } : t)))
 
         // Cochée dans une liste intelligente : la ligne s'efface, puis la liste est rechargée
         const inSmart = this.state.panes.some(pane => pane.due?.some(t => t.id === task.id))
@@ -804,8 +807,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     private visibleOrder(taskId: string): string[] {
         for (const pane of this.state.panes) {
             if (pane.board && findTask(pane.board, taskId)) {
-                const board = pane.board.list.show_done ? pane.board : hideDoneTasks(pane.board)
-                return board.groups.flatMap(group => group.tasks.map(task => task.id))
+                return displayOrder(pane.board, pane.board.list.show_done)
             }
             if (pane.due && isSmart(pane.listId) && pane.due.some(task => task.id === taskId)) {
                 return smartSections(pane.listId, pane.due, this.findSmartList(pane.listId), this.state.urgencyLevels)
@@ -839,9 +841,13 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     /** Tâches sélectionnées, dans l'ordre d'affichage (liste de gauche puis de droite, groupe par groupe). */
     private selectionInOrder(selectedIds: string[]): string[] {
         return this.boards()
-            .flatMap(board => board.groups.flatMap(group => group.tasks))
-            .filter(task => selectedIds.includes(task.id))
-            .map(task => task.id)
+            .flatMap(board => displayOrder(board, true))
+            .filter(id => selectedIds.includes(id))
+    }
+
+    /** Sous-tâches de cette tâche, cherchées dans tous les boards affichés. */
+    private subtasksEverywhere(taskId: string): Task[] {
+        return this.boards().flatMap(board => subtasksOf(board, taskId))
     }
 
     /** Échap → vide la sélection. Suppr / ⌫ → supprime les tâches sélectionnées (sauf dans un champ). */
@@ -878,20 +884,27 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     private async deleteTasks(ids: string[], singleMessage: string): Promise<void> {
         if (ids.length === 0 || this.confirmingDelete) return
 
+        // Les sous-tâches partent avec leur parent. Une sous-tâche dont le parent est aussi
+        // supprimé n'est pas envoyée à l'API : elle n'existerait déjà plus (404).
+        const gone = [...new Set([...ids, ...ids.flatMap(id => this.subtasksEverywhere(id).map(t => t.id))])]
+        const roots = ids.filter(id => !ids.includes(this.findAnyTask(id)?.parent_id ?? ''))
+        const extra = gone.length - ids.length // Sous-tâches pas sélectionnées qui partent avec
+
         this.confirmingDelete = true
-        const message = ids.length === 1 ? singleMessage : `Supprimer les ${ids.length} tâches sélectionnées ?`
+        let message = ids.length === 1 ? singleMessage : `Supprimer les ${ids.length} tâches sélectionnées ?`
+        if (extra > 0) message = message.replace(/ \?$/, extra === 1 ? ' et 1 sous-tâche ?' : ` et ${extra} sous-tâches ?`)
         const confirmed = await confirmDialog.ask(message)
         this.confirmingDelete = false
         if (!confirmed) return
 
         this.setState(state => ({
-            selectedTaskIds: state.selectedTaskIds.filter(id => !ids.includes(id)),
-            openTask: state.openTask && ids.includes(state.openTask.id) ? null : state.openTask,
+            selectedTaskIds: state.selectedTaskIds.filter(id => !gone.includes(id)),
+            openTask: state.openTask && gone.includes(state.openTask.id) ? null : state.openTask,
         }))
-        this.updateBoards(board => ids.reduce((b, id) => removeTask(b, id), board))
-        this.updateDue(tasks => tasks.filter(t => !ids.includes(t.id)))
+        this.updateBoards(board => ids.reduce((b, id) => deleteTaskAndSubtasks(b, id), board))
+        this.updateDue(tasks => tasks.filter(t => !gone.includes(t.id)))
         try {
-            await Promise.all(ids.map(id => api.deleteTask(id)))
+            await Promise.all(roots.map(id => api.deleteTask(id)))
         } catch (error) {
             this.handleError(error)
             void this.reloadBoard()
@@ -902,6 +915,17 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     createTask = async (groupId: string, title: string): Promise<void> => {
         try {
             const task = await api.createTask(groupId, title)
+            this.updateBoards(board => appendTask(board, task))
+            void this.refreshLists()
+        } catch (error) {
+            this.handleError(error)
+        }
+    }
+
+    /** Nouvelle sous-tâche (champ de l'overlay), à la fin des sous-tâches de parent. */
+    createSubtask = async (parent: Task, title: string): Promise<void> => {
+        try {
+            const task = await api.createTask(parent.group_id, title, null, parent.id)
             this.updateBoards(board => appendTask(board, task))
             void this.refreshLists()
         } catch (error) {
@@ -930,7 +954,11 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     private dragTaskIds(task: Task): { taskIds: string[], withSelection: boolean } {
         const selected = this.state.selectedTaskIds
         const withSelection = selected.length > 1 && selected.includes(task.id)
-        return { taskIds: withSelection ? this.selectionInOrder(selected) : [task.id], withSelection }
+        // Les sous-tâches sélectionnées ne sont pas encore glissées avec les autres (étape 9-3)
+        const taskIds = withSelection
+            ? this.selectionInOrder(selected).filter(id => !this.findAnyTask(id)?.parent_id)
+            : [task.id]
+        return { taskIds, withSelection }
     }
 
     endTaskDrag = (): void => {
@@ -1069,7 +1097,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         const sameGroup = tasks.every(task => task.group_id === groupId)
         if (sameGroup && order.join() === group.tasks.map(t => t.id).join()) return
 
-        this.updateBoards(board => tasks.reduce((b, task, i) => placeTask(b, task, groupId, positions[i]), board))
+        const children = tasks.map(task => this.subtasksEverywhere(task.id)) // Elles suivent leur parent
+        this.updateBoards(board => tasks.reduce((b, task, i) => placeTask(b, task, groupId, positions[i], children[i]), board))
         const fromOtherList = tasks.some(task => boardWithTask(boards, task.id)?.list.id !== target.list.id)
 
         // Une requête après l'autre : chaque position suppose que les précédentes sont déjà faites
@@ -1090,7 +1119,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         try {
             const group = await api.createGroup(listId, name)
             this.updateBoards(board => (
-                board.list.id === listId ? { ...board, groups: [...board.groups, { ...group, tasks: [] }] } : board
+                board.list.id === listId ? { ...board, groups: [...board.groups, { ...group, tasks: [], subtasks: [] }] } : board
             ))
         } catch (error) {
             this.handleError(error)
@@ -1111,7 +1140,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     }
 
     deleteGroup = async (group: BoardGroup): Promise<void> => {
-        const count = group.tasks.length
+        const count = group.tasks.length + group.subtasks.length
         let message = `Supprimer le groupe « ${group.name} » ?`
         if (count === 1) message = `Supprimer le groupe « ${group.name} » et sa tâche ?`
         if (count > 1) message = `Supprimer le groupe « ${group.name} » et ses ${count} tâches ?`
@@ -1144,9 +1173,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
         const listId = board.list.id
         this.setState({ openTask: null })
-        this.updateBoards(b => (
-            b.list.id === listId ? { ...b, groups: b.groups.map(g => ({ ...g, tasks: g.tasks.filter(t => !t.done) })) } : b
-        ))
+        this.updateBoards(b => (b.list.id === listId ? clearDoneTasks(b) : b)) // Avec les sous-tâches d'une tâche faite
         try {
             await api.clearDoneTasks(listId)
             void this.refreshLists()
@@ -1166,6 +1193,16 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
             const groupId = changes.group_id
             this.updateBoards(board => moveTask(board, taskId, groupId, Number.MAX_SAFE_INTEGER))
         }
+        // Devenir une sous-tâche ou en sortir : rangée tout de suite
+        if (changes.parent_id !== undefined) {
+            const parentId = changes.parent_id
+            this.updateBoards(board => setParent(board, taskId, parentId))
+        }
+        // Cochée depuis l'overlay : ses sous-tâches aussi
+        if (changes.done !== undefined) {
+            const done = changes.done
+            this.updateBoards(board => setDone(board, taskId, done))
+        }
 
         try {
             const saved = await api.updateTask(taskId, changes)
@@ -1181,8 +1218,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     private async deleteTask(taskId: string): Promise<void> {
         this.setState({ openTask: null })
-        this.updateBoards(board => removeTask(board, taskId))
-        this.updateDue(tasks => tasks.filter(t => t.id !== taskId))
+        this.updateBoards(board => deleteTaskAndSubtasks(board, taskId))
+        this.updateDue(tasks => tasks.filter(t => t.id !== taskId && t.parent_id !== taskId))
         try {
             await api.deleteTask(taskId)
             void this.refreshLists()
@@ -1578,6 +1615,13 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
                 onSelect: () => this.openTask(task, menu.anchor),
             })
         }
+        if (!selecting && task.parent_id) {
+            items.push({
+                label: 'Retirer du parent',
+                icon: ListIndentDecrease,
+                onSelect: () => void this.updateTask(task.id, { parent_id: null }),
+            })
+        }
         items.push({
             label: deleteIds.length > 1 ? `Supprimer les ${deleteIds.length} tâches` : 'Supprimer',
             icon: Trash2,
@@ -1648,6 +1692,10 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         const groups = board
             ? board.groups
             : [{ id: task.group_id, list_id: due!.list.id, name: due!.group_name, position: 0 }]
+        // Sous-tâches : connues seulement dans une liste ouverte (null = on ne les montre pas)
+        const subtasks = board ? subtasksOf(board, task.id) : null
+        const parent = board && task.parent_id ? findTask(board, task.parent_id) : undefined
+        const parentTitle = board ? parent?.title ?? null : due!.parent_title
 
         return (
             <TaskPopover
@@ -1657,6 +1705,12 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
                 urgencyLevels={this.state.urgencyLevels}
                 anchor={open.anchor}
                 sheet={this.state.mobile}
+                subtasks={subtasks}
+                parentTitle={parentTitle}
+                onAddSubtask={title => this.createSubtask(task, title)}
+                onToggleSubtask={this.toggleTask}
+                onOpenSubtask={subtask => this.openTask(subtask, open.anchor)}
+                onOpenParent={parent ? () => this.openTask(parent, open.anchor) : undefined}
                 onUpdate={changes => this.updateTask(task.id, changes)}
                 onDelete={() => void this.deleteTask(task.id)}
                 onClose={() => this.setState({ openTask: null })}

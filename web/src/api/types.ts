@@ -92,6 +92,7 @@ export interface Group {
 export interface Task {
     id: string
     group_id: string
+    parent_id: string | null  // Tâche parente (sous-tâche, toujours du même groupe), null = tâche normale
     title: string
     notes: string
     due_date: string | null   // "2026-11-18"
@@ -106,7 +107,10 @@ export interface Task {
 }
 
 export interface BoardGroup extends Group {
-    tasks: Task[]
+    tasks: Task[]    // Tâches normales, dans l'ordre
+    // Sous-tâches du groupe (toutes, faites comprises), dans l'ordre de chaque parent.
+    // L'API envoie tout dans tasks : ApiClient.getBoard les range ici (splitSubtasks).
+    subtasks: Task[]
 }
 
 /** Réponse de GET /lists/{id}/board : tout ce qu'il faut pour afficher une liste. */
@@ -127,6 +131,7 @@ export interface TaskChanges {
     urgency_id?: string | null
     done?: boolean
     group_id?: string
+    parent_id?: string | null // Devenir la sous-tâche de cette tâche ; null = sortir du parent
     position?: number
     tags?: string[] // Remplace tous les tags
 }
@@ -156,6 +161,7 @@ export interface Tag {
 export interface DueTask extends Task {
     list: { id: string, name: string, color: string, icon: string }
     group_name: string
+    parent_title: string | null // Titre de la tâche parente (sous-tâche), sinon null
 }
 
 /**

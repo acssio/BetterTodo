@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Calendar, Check, PanelRightOpen, StickyNote } from 'lucide-react'
+import { Calendar, Check, ListChecks, PanelRightOpen, StickyNote } from 'lucide-react'
 import type { Task, UrgencyLevel } from '../api/types'
 import { formatDueDate, isDueOrLate } from '../utils/dates'
 import { caretOffsetAt } from '../utils/caret'
@@ -29,6 +29,8 @@ interface TaskCardProps {
     onTouchDragStart?: (task: Task, x: number, y: number) => void
     onTouchDragMove?: (x: number, y: number) => void
     onTouchDragEnd?: (drop: boolean) => void
+    subtask?: boolean                         // Sous-tâche : en retrait sous son parent, pas glissable (pour l'instant)
+    progress?: { done: number, total: number } // Tâche avec des sous-tâches : compteur « 1/3 »
 }
 
 class TaskCardState {
@@ -170,7 +172,8 @@ export class TaskCard extends React.Component<TaskCardProps, TaskCardState> {
     render(): React.ReactNode {
         const { task, urgency, opened, selected, dragging } = this.props
         const { editing } = this.state
-        const hasMeta = task.due_date !== null || task.tags.length > 0 || task.notes !== ''
+        const progress = this.props.progress
+        const hasMeta = task.due_date !== null || task.tags.length > 0 || task.notes !== '' || (progress?.total ?? 0) > 0
 
         const classes = ['TaskCard']
         if (task.done) classes.push('done')
@@ -180,15 +183,17 @@ export class TaskCard extends React.Component<TaskCardProps, TaskCardState> {
         if (dragging) classes.push('dragging')
         if (editing) classes.push('editing')
         if (this.state.lifted) classes.push('lifted')
+        if (this.props.subtask) classes.push('subtask')
 
         return (
             <div
                 className={classes.join(' ')}
                 ref={this.rootRef}
                 data-task-id={task.id}
+                data-parent-id={task.parent_id ?? undefined} // Sous-tâche : ignorée pour calculer où déposer (computeDropIndex)
                 role="button"
                 tabIndex={0}
-                draggable={!editing && !this.props.tapToOpen}
+                draggable={!editing && !this.props.tapToOpen && !this.props.subtask}
                 onClick={this.onClick}
                 onKeyDown={this.onKeyDown}
                 onDragStart={this.onDragStart}
@@ -217,6 +222,7 @@ export class TaskCard extends React.Component<TaskCardProps, TaskCardState> {
                         {task.notes !== '' && (
                             <span className="card-note" title={task.notes}><StickyNote size={12} /></span>
                         )}
+                        {progress && progress.total > 0 && <SubtaskProgress done={progress.done} total={progress.total} />}
                     </div>
                 )}
 
@@ -226,6 +232,19 @@ export class TaskCard extends React.Component<TaskCardProps, TaskCardState> {
                     </button>
                 )}
             </div>
+        )
+    }
+}
+
+/** Compteur des sous-tâches faites (« 1/3 »), vert quand tout est fait. */
+export class SubtaskProgress extends React.Component<{ done: number, total: number }> {
+    render(): React.ReactNode {
+        const { done, total } = this.props
+        return (
+            <span className={done === total ? 'card-subtasks complete' : 'card-subtasks'} title={`${done} sous-tâche${done > 1 ? 's' : ''} faite${done > 1 ? 's' : ''} sur ${total}`}>
+                <ListChecks size={12} />
+                {done}/{total}
+            </span>
         )
     }
 }

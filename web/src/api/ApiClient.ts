@@ -2,6 +2,7 @@ import type {
     ApiToken, Board, CreatedApiToken, DueCounts, DueTask, Folder, Group, ListChanges, NewUser, Session, SmartList, SmartListChanges, Tag,
     Task, TaskChanges, TodoList, UrgencyChanges, UrgencyLevel, User, UserChanges,
 } from './types'
+import { splitSubtasks } from '../utils/board'
 
 /** Erreur renvoyée par l'API : le code HTTP et le message de {"error": "..."} */
 export class ApiError extends Error {
@@ -135,8 +136,9 @@ export class ApiClient {
         return this.request('DELETE', `/lists/${listId}/done-tasks`)
     }
 
-    getBoard(listId: string): Promise<Board> {
-        return this.request('GET', `/lists/${listId}/board`)
+    /** Le board, avec les sous-tâches rangées à part dans chaque groupe (splitSubtasks). */
+    async getBoard(listId: string): Promise<Board> {
+        return splitSubtasks(await this.request('GET', `/lists/${listId}/board`))
     }
 
     createGroup(listId: string, name: string): Promise<Group> {
@@ -152,8 +154,12 @@ export class ApiClient {
     }
 
     /** dueDate : échéance facultative ("AAAA-MM-JJ"), utilisée par la Quick task. */
-    createTask(groupId: string, title: string, dueDate: string | null = null): Promise<Task> {
-        return this.request('POST', `/groups/${groupId}/tasks`, dueDate ? { title, due_date: dueDate } : { title })
+    /** parentId : crée une sous-tâche de cette tâche (même groupe). */
+    createTask(groupId: string, title: string, dueDate: string | null = null, parentId: string | null = null): Promise<Task> {
+        const body: Record<string, string> = { title }
+        if (dueDate) body.due_date = dueDate
+        if (parentId) body.parent_id = parentId
+        return this.request('POST', `/groups/${groupId}/tasks`, body)
     }
 
     updateTask(taskId: string, changes: TaskChanges): Promise<Task> {

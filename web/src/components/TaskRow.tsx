@@ -2,7 +2,7 @@ import * as React from 'react'
 import { Check, PanelRightOpen, StickyNote } from 'lucide-react'
 import type { Task, UrgencyLevel } from '../api/types'
 import { ListIcon } from './ListIcon'
-import { DueDate, UrgencyPill } from './TaskCard'
+import { DueDate, SubtaskProgress, UrgencyPill } from './TaskCard'
 import { caretOffsetAt } from '../utils/caret'
 import { GestureTracker, LongPress } from '../utils/longPress'
 import { TitleEditor } from './TitleEditor'
@@ -25,6 +25,7 @@ interface TaskRowProps {
     onDragStart: (task: Task) => void
     onDragEnd: () => void
     listBadge?: { name: string, color: string, icon: string } // Listes intelligentes : liste d'origine
+    parentTitle?: string | null // Listes intelligentes : titre du parent d'une sous-tâche (« Liste › Parent »)
     canDrag?: boolean  // false dans les listes intelligentes (l'ordre vient des dates)
     leaving?: boolean  // Tâche cochée qui va disparaître (courte animation)
     tapToOpen?: boolean // Mode mobile : toucher la ligne ouvre l'overlay (pas de titre sur place ni de glisser)
@@ -33,6 +34,8 @@ interface TaskRowProps {
     onTouchDragStart?: (task: Task, x: number, y: number) => void
     onTouchDragMove?: (x: number, y: number) => void
     onTouchDragEnd?: (drop: boolean) => void
+    subtask?: boolean                         // Sous-tâche : en retrait sous son parent, pas glissable (pour l'instant)
+    progress?: { done: number, total: number } // Tâche avec des sous-tâches : compteur « 1/3 »
 }
 
 class TaskRowState {
@@ -165,6 +168,18 @@ export class TaskRow extends React.Component<TaskRowProps, TaskRowState> {
         this.props.onDragStart(this.props.task)
     }
 
+    /** Liste d'origine (listes intelligentes), et le parent pour une sous-tâche : « Liste › Parent ». */
+    private renderListBadge(list: { name: string, color: string, icon: string }): React.ReactNode {
+        const parent = this.props.parentTitle
+        const label = parent ? `${list.name} › ${parent}` : list.name
+        return (
+            <span className="row-list" title={parent ? `Sous-tâche de « ${parent} », liste « ${list.name} »` : `Liste « ${list.name} »`}>
+                <ListIcon icon={list.icon} color={list.color} size={12} />
+                <span className="row-list-name">{label}</span>
+            </span>
+        )
+    }
+
     render(): React.ReactNode {
         const { task, urgency, opened, selected, dragging } = this.props
         const { editing } = this.state
@@ -177,6 +192,7 @@ export class TaskRow extends React.Component<TaskRowProps, TaskRowState> {
         if (dragging) classes.push('dragging')
         if (editing) classes.push('editing')
         if (this.state.lifted) classes.push('lifted')
+        if (this.props.subtask) classes.push('subtask')
         if (this.props.leaving) classes.push('leaving')
 
         return (
@@ -184,9 +200,10 @@ export class TaskRow extends React.Component<TaskRowProps, TaskRowState> {
                 className={classes.join(' ')}
                 ref={this.rootRef}
                 data-task-id={task.id}
+                data-parent-id={task.parent_id ?? undefined} // Sous-tâche : ignorée pour calculer où déposer (computeDropIndex)
                 role="button"
                 tabIndex={0}
-                draggable={(this.props.canDrag ?? true) && !editing && !this.props.tapToOpen}
+                draggable={(this.props.canDrag ?? true) && !editing && !this.props.tapToOpen && !this.props.subtask}
                 onClick={this.onClick}
                 onKeyDown={this.onKeyDown}
                 onDragStart={this.onDragStart}
@@ -205,12 +222,10 @@ export class TaskRow extends React.Component<TaskRowProps, TaskRowState> {
                     ? <TitleEditor value={task.title} caret={this.state.caret} multiline={false} onSave={this.onTitleSave} onCancel={this.onTitleCancel} />
                     : <span className="row-title" ref={this.titleRef}>{task.title}</span>}
                 {task.notes !== '' && <span className="card-note" title={task.notes}><StickyNote size={12} /></span>}
-                {this.props.listBadge && (
-                    <span className="row-list" title={`Liste « ${this.props.listBadge.name} »`}>
-                        <ListIcon icon={this.props.listBadge.icon} color={this.props.listBadge.color} size={12} />
-                        {this.props.listBadge.name}
-                    </span>
+                {this.props.progress && this.props.progress.total > 0 && (
+                    <SubtaskProgress done={this.props.progress.done} total={this.props.progress.total} />
                 )}
+                {this.props.listBadge && this.renderListBadge(this.props.listBadge)}
                 <span className="row-spacer" />
 
                 <span className="row-tags">

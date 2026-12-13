@@ -1,4 +1,6 @@
 import * as React from 'react'
+import type { BoardGroup, Task } from '../api/types'
+import { subtaskProgress } from '../utils/board'
 import type { TaskViewProps } from './actions'
 import { AddTask } from './AddTask'
 import { GroupHeader } from './GroupHeader'
@@ -12,8 +14,53 @@ import './SectionsView.css'
  * Mêmes props et mêmes actions que la vue colonnes (Board) : seul l'affichage change.
  */
 export class SectionsView extends React.Component<TaskViewProps> {
+    /** Une tâche normale suivie de ses sous-tâches en retrait (les faites seulement si la liste les montre). */
+    private renderTask(group: BoardGroup, task: Task, dragging: boolean): React.ReactNode {
+        const children = group.subtasks.filter(t => t.parent_id === task.id)
+        const shown = this.props.board.list.show_done ? children : children.filter(t => !t.done)
+        return (
+            <React.Fragment key={task.id}>
+                {this.renderRow(task, dragging, subtaskProgress(children))}
+                {shown.map(child => this.renderRow(child, dragging))}
+            </React.Fragment>
+        )
+    }
+
+    /** Une ligne : tâche normale (avec le compteur de ses sous-tâches) ou sous-tâche (sans progress). */
+    private renderRow(task: Task, dragging: boolean, progress?: { done: number, total: number }): React.ReactNode {
+        const { urgencyLevels, actions, openTaskId, selectedTaskIds } = this.props
+        const subtask = task.parent_id !== null
+        return (
+            <TaskRow
+                key={task.id}
+                task={task}
+                urgency={urgencyLevels.find(level => level.id === task.urgency_id)}
+                opened={task.id === openTaskId}
+                selected={selectedTaskIds.includes(task.id)}
+                menuOpen={task.id === this.props.menuTaskId}
+                dragging={dragging}
+                subtask={subtask}
+                progress={progress}
+                tapToOpen={this.props.mobile}
+                selecting={selectedTaskIds.length > 0}
+                onTouchDragStart={this.props.mobile && !subtask ? actions.touchDragStart : undefined}
+                onTouchDragMove={actions.touchDragMove}
+                onTouchDragEnd={actions.touchDragEnd}
+                onToggle={actions.toggleTask}
+                onOpen={actions.openTask}
+                onRename={actions.renameTask}
+                onToggleSelection={actions.toggleSelection}
+                onSelectRange={actions.selectRange}
+                onOpenMenu={actions.openTaskMenu}
+                onStartEditing={actions.startEditing}
+                onDragStart={actions.startTaskDrag}
+                onDragEnd={actions.endTaskDrag}
+            />
+        )
+    }
+
     render(): React.ReactNode {
-        const { board, urgencyLevels, actions, openTaskId, selectedTaskIds, drag } = this.props
+        const { board, actions, drag } = this.props
 
         return (
             <div className="SectionsView">
@@ -27,31 +74,7 @@ export class SectionsView extends React.Component<TaskViewProps> {
                         actions={actions}
                         header={<div className="section-head"><GroupHeader group={group} actions={actions} /></div>}
                         footer={<div className="section-foot"><AddTask groupId={group.id} actions={actions} /></div>}
-                        renderTask={(task, dragging) => (
-                            <TaskRow
-                                key={task.id}
-                                task={task}
-                                urgency={urgencyLevels.find(level => level.id === task.urgency_id)}
-                                opened={task.id === openTaskId}
-                                selected={selectedTaskIds.includes(task.id)}
-                                menuOpen={task.id === this.props.menuTaskId}
-                                dragging={dragging}
-                                tapToOpen={this.props.mobile}
-                                selecting={selectedTaskIds.length > 0}
-                                onTouchDragStart={this.props.mobile ? actions.touchDragStart : undefined}
-                                onTouchDragMove={actions.touchDragMove}
-                                onTouchDragEnd={actions.touchDragEnd}
-                                onToggle={actions.toggleTask}
-                                onOpen={actions.openTask}
-                                onRename={actions.renameTask}
-                                onToggleSelection={actions.toggleSelection}
-                                onSelectRange={actions.selectRange}
-                                onOpenMenu={actions.openTaskMenu}
-                                onStartEditing={actions.startEditing}
-                                onDragStart={actions.startTaskDrag}
-                                onDragEnd={actions.endTaskDrag}
-                            />
-                        )}
+                        renderTask={(task, dragging) => this.renderTask(group, task, dragging)}
                     />
                 ))}
 
