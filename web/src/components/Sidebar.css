@@ -168,16 +168,16 @@
     background: var(--hover);
 }
 
-.sidebar-item.active {
+/* Liste ouverte : fond gris. En vue scindée, les deux listes ouvertes ont ce fond (10-1),
+   celle de la moitié active (où s'ouvre une liste cliquée) est en plus en gras. */
+.sidebar-item.active,
+.sidebar-item.open-side {
     background: var(--hover);
     color: var(--text);
-    font-weight: 600;
 }
 
-/* Liste ouverte dans l'autre moitié (vue scindée) */
-.sidebar-item.open-side {
-    box-shadow: inset 2px 0 0 var(--accent);
-    color: var(--text);
+.sidebar-item.active {
+    font-weight: 600;
 }
 
 .sidebar-item:disabled {
@@ -236,8 +236,11 @@
     overflow-x: hidden;
 }
 
+/* Mode icônes : le bouton « Agrandir » juste sous le logo, à la place du bouton « Réduire » (10-1) */
 .Sidebar.compact .sidebar-brand {
+    flex-direction: column;
     justify-content: center;
+    gap: 6px;
     padding-left: 0;
 }
 
