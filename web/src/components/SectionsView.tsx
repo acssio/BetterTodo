@@ -92,10 +92,13 @@ export class SectionsView extends React.Component<TaskViewProps> {
                         key={group.id}
                         className="section"
                         groupId={group.id}
+                        listId={board.list.id}
+                        groupDrag={this.props.groupDrag}
+                        groupAxis="y"
                         tasks={group.tasks}
                         drag={drag}
                         actions={actions}
-                        header={<div className="section-head"><GroupHeader group={group} actions={actions} /></div>}
+                        header={<div className="section-head"><GroupHeader group={group} listId={board.list.id} actions={actions} draggable={!this.props.mobile} /></div>}
                         footer={<div className="section-foot"><AddTask groupId={group.id} actions={actions} /></div>}
                         renderTask={(task, dragging) => this.renderTask(group, task, dragging)}
                     />

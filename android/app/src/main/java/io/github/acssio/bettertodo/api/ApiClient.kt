@@ -156,6 +156,11 @@ class ApiClient(val serverUrl: String, private val token: String? = null) : Todo
         send("PATCH", "/groups/$groupId", body)
     }
 
+    override suspend fun moveGroup(groupId: String, position: Int) {
+        val body = buildJsonObject { put("position", position) }.toString()
+        send("PATCH", "/groups/$groupId", body)
+    }
+
     /** Supprime le groupe et ses tâches. */
     override suspend fun deleteGroup(groupId: String) {
         send("DELETE", "/groups/$groupId")

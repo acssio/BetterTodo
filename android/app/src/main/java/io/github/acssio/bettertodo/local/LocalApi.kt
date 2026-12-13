@@ -322,6 +322,15 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
         }
     }
 
+    override suspend fun moveGroup(groupId: String, position: Int) {
+        val group = dao.group(groupId) ?: throw notFound()
+        db.withTransaction {
+            val ids = Ordering.move(dao.groupsOf(group.listId).map { it.id }, groupId, position)
+            ids.forEachIndexed { index, id -> dao.setGroupPosition(id, index) }
+            record("PATCH", "/groups/$groupId", buildJsonObject { put("position", position) })
+        }
+    }
+
     override suspend fun deleteGroup(groupId: String) {
         dao.group(groupId) ?: throw notFound()
         db.withTransaction {

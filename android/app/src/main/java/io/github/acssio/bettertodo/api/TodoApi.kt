@@ -49,6 +49,8 @@ interface TodoApi {
 
     suspend fun createGroup(listId: String, name: String): BoardGroup
     suspend fun renameGroup(groupId: String, name: String)
+    /** Déplace un groupe dans sa liste (10-3) : position comptée sans lui, comme ordering.move du serveur. */
+    suspend fun moveGroup(groupId: String, position: Int)
     suspend fun deleteGroup(groupId: String)
 
     /** La liste, ses groupes et toutes leurs tâches (faites comprises). */
