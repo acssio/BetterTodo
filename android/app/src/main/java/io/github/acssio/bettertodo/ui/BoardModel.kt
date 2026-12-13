@@ -83,15 +83,26 @@ class BoardModel(
 
     override fun parentTitleOf(task: Task): String? = task.parentId?.let { id -> allTasks.firstOrNull { it.id == id }?.title }
 
-    /** Les sous-tâches ne se glissent pas encore (9-5) : seules les tâches normales partent. */
+    /** Une sous-tâche dont le parent est aussi glissé ne part pas à part : elle suit son parent (9-5). */
     override fun idsToDrag(taskId: String): List<String> {
+        val ids = super.idsToDrag(taskId)
         val byId = allTasks.associateBy { it.id }
-        return super.idsToDrag(taskId).filter { byId[it]?.parentId == null }
+        return ids.filter { id -> byId[id]?.parentId.let { it == null || it !in ids } }
     }
+
+    /** Les tâches glissées peuvent devenir des sous-tâches si aucune n'a de sous-tâches (un seul niveau). */
+    fun canNest(ids: List<String>): Boolean = ids.none { id -> allTasks.any { it.parentId == id } }
 
     /** Pour chaque groupe, les ids des tâches normales affichées dans l'ordre (cible d'un glisser). */
     fun visibleIdsByGroup(): Map<String, List<String>> {
         return board?.groups?.associate { group -> group.id to visibleTasks(group).map { it.id } } ?: emptyMap()
+    }
+
+    /** Pour chaque tâche affichée, les ids de ses sous-tâches affichées dans l'ordre (cible d'un glisser). */
+    fun visibleChildren(): Map<String, List<String>> {
+        return board?.groups?.flatMap { group ->
+            visibleTasks(group).map { task -> task.id to visibleSubtasks(group, task.id).map { it.id } }
+        }?.toMap() ?: emptyMap()
     }
 
     /** Les tâches normales à afficher dans un groupe (sans les faites si la liste les masque). */
@@ -139,16 +150,22 @@ class BoardModel(
     }
 
     /**
-     * Dépôt d'un glisser : les tâches movedIds (dans l'ordre de l'écran) vont dans groupId,
-     * à la place visibleIndex parmi les tâches affichées (comptée sans elles).
-     * L'écran d'abord, puis un PATCH {group_id, position} par tâche, l'un après l'autre (comme le site).
+     * Dépôt d'un glisser : les tâches movedIds (dans l'ordre de l'écran) vont dans groupId, à la place
+     * visibleIndex parmi leurs nouvelles voisines affichées (comptée sans elles) :
+     *  - parentId null : parmi les tâches normales (une sous-tâche sort de son parent) ;
+     *  - sinon : elles deviennent des sous-tâches de parentId (9-5).
+     * L'écran d'abord, puis un PATCH par tâche, l'un après l'autre (comme le site) :
+     * position, plus parent_id s'il change, plus group_id pour une tâche normale (une sous-tâche va
+     * toujours dans le groupe de son parent, le serveur s'en charge).
      */
-    fun dropTasks(movedIds: List<String>, groupId: String, visibleIndex: Int) {
+    fun dropTasks(movedIds: List<String>, groupId: String, visibleIndex: Int, parentId: String? = null) {
         val before = board ?: return
         val group = before.groups.firstOrNull { it.id == groupId } ?: return
-        val beforeId = DragDrop.dropAnchor(group.tasks, movedIds, visibleIndex, currentList.showDone)
-        val positions = DragDrop.multiMovePositions(group.tasks.map { it.id }, movedIds, beforeId)
-        val after = reorder(before, movedIds, groupId, beforeId)
+        val siblings = if (parentId == null) group.tasks else group.subtasks.filter { it.parentId == parentId }
+        val beforeId = DragDrop.dropAnchor(siblings, movedIds, visibleIndex, currentList.showDone)
+        val positions = DragDrop.multiMovePositions(siblings.map { it.id }, movedIds, beforeId)
+        val oldParents = allTasksOf(before).filter { it.id in movedIds }.associate { it.id to it.parentId }
+        val after = reorder(before, movedIds, groupId, beforeId, parentId)
 
         clearSelection()
         if (after == before) {
@@ -158,7 +175,10 @@ class BoardModel(
         scope.launch {
             try {
                 movedIds.zip(positions).forEach { (id, position) ->
-                    api.updateTask(id, TaskChanges().groupId(groupId).position(position))
+                    val changes = TaskChanges()
+                    if (parentId == null) changes.groupId(groupId)
+                    if (oldParents[id] != parentId) changes.parentId(parentId) // Devenir une sous-tâche, ou en sortir
+                    api.updateTask(id, changes.position(position))
                 }
             } catch (e: ApiError) {
                 handleFailure(e) { board = before }
@@ -382,25 +402,40 @@ class BoardModel(
 
         /**
          * Copie du board où les tâches movedIds (dans cet ordre) sont dans le groupe groupId,
-         * juste avant beforeId (null = à la fin).
+         * juste avant beforeId (null = à la fin de leurs nouvelles voisines) :
+         * parmi les tâches normales (parentId null), ou parmi les sous-tâches de parentId.
+         * Les sous-tâches d'une tâche déplacée la suivent dans le groupe d'arrivée.
          */
-        fun reorder(board: Board, movedIds: List<String>, groupId: String, beforeId: String?): Board {
-            val byId = board.groups.flatMap { it.tasks }.associateBy { it.id }
-            val moved = movedIds.mapNotNull { byId[it]?.copy(groupId = groupId) }
-            // Leurs sous-tâches les suivent dans le groupe d'arrivée
-            val children = board.groups.flatMap { it.subtasks }.filter { it.parentId in movedIds }
+        fun reorder(board: Board, movedIds: List<String>, groupId: String, beforeId: String?, parentId: String? = null): Board {
+            val byId = allTasksOf(board).associateBy { it.id }
+            val moved = movedIds.mapNotNull { byId[it]?.copy(groupId = groupId, parentId = parentId) }
+            // Seules celles qui changent de groupe bougent (dans le même groupe, elles restent où elles sont)
+            val children = board.groups.flatMap { it.subtasks }.filter { it.parentId in movedIds && it.id !in movedIds && it.groupId != groupId }
             val childIds = children.map { it.id }.toSet()
-            val groups = board.groups.map { group ->
-                val others = group.tasks.filter { it.id !in movedIds }
-                val subtasks = group.subtasks.filter { it.id !in childIds }
-                if (group.id != groupId) {
-                    group.copy(tasks = others, subtasks = subtasks)
-                } else {
-                    val index = if (beforeId == null) others.size else others.indexOfFirst { it.id == beforeId }.let { if (it < 0) others.size else it }
-                    group.copy(tasks = others.take(index) + moved + others.drop(index), subtasks = subtasks + children.map { it.copy(groupId = groupId) })
-                }
+
+            /** Insère moved dans list juste avant beforeId ; sinon après la dernière tâche de list qui vérifie isSibling (ou à la fin). */
+            fun insert(list: List<Task>, isSibling: (Task) -> Boolean): List<Task> {
+                var index = list.indexOfFirst { it.id == beforeId }
+                if (index < 0) index = list.indexOfLast(isSibling).let { if (it < 0) list.size else it + 1 }
+                return list.take(index) + moved + list.drop(index)
             }
-            return if (groups == board.groups) board else board.copy(groups = groups)
+
+            val groups = board.groups.map { group ->
+                var tasks = group.tasks.filter { it.id !in movedIds }
+                var subtasks = group.subtasks.filter { it.id !in movedIds && it.id !in childIds }
+                if (group.id == groupId) {
+                    if (parentId == null) tasks = insert(tasks) { true } else subtasks = insert(subtasks) { it.parentId == parentId }
+                    subtasks = subtasks + children.map { it.copy(groupId = groupId) }
+                }
+                group.copy(tasks = tasks, subtasks = subtasks)
+            }
+            // Rien n'a bougé (même ordre à chaque niveau) : le même board, pour ne rien envoyer
+            return if (shape(groups) == shape(board.groups)) board else board.copy(groups = groups)
+        }
+
+        /** L'ordre de chaque niveau : tâches normales de chaque groupe, puis sous-tâches de chaque parent. */
+        private fun shape(groups: List<BoardGroup>) = groups.map { group ->
+            group.id to (group.tasks.map { it.id } to group.subtasks.groupBy { it.parentId }.mapValues { (_, list) -> list.map { it.id } })
         }
 
         /**

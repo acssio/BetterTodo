@@ -197,4 +197,37 @@ class BoardModelTest {
         assertEquals("« A » et sa sous-tâche seront supprimées définitivement.", io.github.acssio.bettertodo.ui.deleteMessage("A", 1))
         assertEquals("« A » et ses 3 sous-tâches seront supprimées définitivement.", io.github.acssio.bettertodo.ui.deleteMessage("A", 3))
     }
+
+    // --- Glisser avec des sous-tâches (9-5) -------------------------------------
+
+    @Test
+    fun glisserDansUneTacheEnFaitUneSousTache() {
+        val moved = BoardModel.reorder(nested, listOf("q"), "g", "p2", parentId = "p") // Avant p2
+        assertEquals(listOf(listOf("Parent"), listOf("Ailleurs")), titles(moved))
+        assertEquals(listOf(listOf("Sous 1", "Autre", "Sous 2"), emptyList()), subtitles(moved))
+        assertEquals("p", BoardModel.allTasksOf(moved).first { it.id == "q" }.parentId)
+    }
+
+    @Test
+    fun glisserALaFinDesSousTachesDUneTacheDUnAutreGroupe() {
+        val moved = BoardModel.reorder(nested, listOf("p2"), "g2", null, parentId = "r")
+        assertEquals(listOf(listOf("Sous 1"), listOf("Sous 2")), subtitles(moved))
+        assertEquals("g2", moved.groups[1].subtasks.single().groupId)
+    }
+
+    @Test
+    fun glisserUneSousTacheEntreDeuxTachesLaFaitSortir() {
+        val moved = BoardModel.reorder(nested, listOf("p1"), "g", "q") // Avant q, parmi les tâches normales
+        assertEquals(listOf(listOf("Parent", "Sous 1", "Autre"), listOf("Ailleurs")), titles(moved))
+        assertNull(BoardModel.allTasksOf(moved).first { it.id == "p1" }.parentId)
+    }
+
+    @Test
+    fun reordonnerDesSoeurs() {
+        val moved = BoardModel.reorder(nested, listOf("p2"), "g", "p1", parentId = "p")
+        assertEquals(listOf(listOf("Sous 2", "Sous 1"), emptyList()), subtitles(moved))
+        // Reposée à sa place : rien ne change
+        assertEquals(nested, BoardModel.reorder(nested, listOf("p2"), "g", null, parentId = "p"))
+        assertEquals(nested, BoardModel.reorder(nested, listOf("p"), "g", "q"))
+    }
 }

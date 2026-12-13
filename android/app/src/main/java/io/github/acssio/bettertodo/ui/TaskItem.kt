@@ -53,6 +53,7 @@ import io.github.acssio.bettertodo.ui.theme.Palette
  * @param subtask sous-tâche (9-4) : en retrait sous sa tâche parente
  * @param progress tâche avec des sous-tâches : (faites, total), affiché « 1/3 » ; null sinon
  * @param parentTitle sous-tâche dans Aujourd'hui / Planifié : « Liste › Parent » au lieu du seul nom de liste
+ * @param dropInto glisser en cours : les tâches glissées iront dans ses sous-tâches (surlignée, 9-5)
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -69,10 +70,11 @@ fun TaskItem(
     subtask: Boolean = false,
     progress: Pair<Int, Int>? = null,
     parentTitle: String? = null,
+    dropInto: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(10.dp)
-    val background = if (selected) Palette.accentLight else Palette.surface
+    val background = if (selected || dropInto) Palette.accentLight else Palette.surface
     val taps = Modifier.combinedClickable(
         onClickLabel = "Ouvrir la tâche",
         onLongClickLabel = "Sélectionner",
@@ -89,7 +91,7 @@ fun TaskItem(
         Modifier
             .clip(shape)
             .background(background)
-            .border(1.dp, if (selected) Palette.accent else Palette.border, shape)
+            .border(1.dp, if (selected || dropInto) Palette.accent else Palette.border, shape)
             .then(taps)
             .padding(end = 12.dp, top = 4.dp, bottom = 4.dp)
     } else {

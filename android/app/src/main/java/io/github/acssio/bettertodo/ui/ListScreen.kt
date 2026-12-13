@@ -75,7 +75,7 @@ fun ListScreen(model: BoardModel, lists: List<TodoList>, folders: List<Folder>, 
     // Glisser au doigt : l'état, et à chaque image le défilement automatique et la cible
     val drag = remember(model) { TaskDragState() }
     val haptic = LocalHapticFeedback.current
-    TaskDragLoop(drag, visibleIds = model::visibleIdsByGroup)
+    TaskDragLoop(drag, visibleIds = model::visibleIdsByGroup, children = model::visibleChildren)
 
     Scaffold(
         topBar = {
@@ -114,9 +114,12 @@ fun ListScreen(model: BoardModel, lists: List<TodoList>, folders: List<Folder>, 
                     drag,
                     haptic,
                     onSelect = { taskId -> model.toggleSelection(taskId) },
-                    onDragStart = { taskId -> drag.start(model.idsToDrag(taskId), model.titleOf(taskId), drag.pointer) },
+                    onDragStart = { taskId ->
+                        val ids = model.idsToDrag(taskId)
+                        drag.start(ids, model.titleOf(taskId), drag.pointer, nest = model.canNest(ids))
+                    },
                     onDrop = {
-                        drag.target?.let { target -> model.dropTasks(drag.draggedIds, target.groupId, target.visibleIndex) }
+                        drag.target?.let { target -> model.dropTasks(drag.draggedIds, target.groupId, target.visibleIndex, target.parentId) }
                         drag.stop()
                     },
                 ),
@@ -232,6 +235,7 @@ private fun ColumnsView(model: BoardModel, groups: List<BoardGroup>, drag: TaskD
                             onLongPress = null, // Géré par le glisser (appui long sans bouger = sélection)
                             selected = task.id in model.selectedIds,
                             progress = model.progressOf(group, task.id),
+                            dropInto = drag.target?.parentId == task.id, // Les tâches glissées iront dans ses sous-tâches
                             modifier = Modifier
                                 .animateItem() // Fondu quand une tâche cochée disparaît
                                 .then(drag.track("task-" + task.id, DropKind.TASK, group.id, task.id))
@@ -251,8 +255,8 @@ private fun ColumnsView(model: BoardModel, groups: List<BoardGroup>, drag: TaskD
                             subtask = true,
                             modifier = Modifier
                                 .animateItem()
-                                .then(drag.track("task-" + child.id, DropKind.SUBTASK, group.id, child.id))
-                                .alpha(if (dragged) 0.35f else 1f),
+                                .then(drag.track("task-" + child.id, DropKind.SUBTASK, group.id, child.id, task.id))
+                                .alpha(if (dragged || child.id in drag.draggedIds) 0.35f else 1f),
                         )
                     }
                 }
@@ -325,6 +329,7 @@ private fun LazyListScope.sectionItems(model: BoardModel, group: BoardGroup, dra
                     onLongPress = null, // Géré par le glisser (appui long sans bouger = sélection)
                     selected = task.id in model.selectedIds,
                     progress = model.progressOf(group, task.id),
+                    dropInto = drag.target?.parentId == task.id, // Les tâches glissées iront dans ses sous-tâches
                 )
                 HorizontalDivider(color = Palette.border)
             }
@@ -334,8 +339,8 @@ private fun LazyListScope.sectionItems(model: BoardModel, group: BoardGroup, dra
             Column(
                 Modifier
                     .animateItem()
-                    .then(drag.track("task-" + child.id, DropKind.SUBTASK, group.id, child.id))
-                    .alpha(if (dragged) 0.35f else 1f),
+                    .then(drag.track("task-" + child.id, DropKind.SUBTASK, group.id, child.id, task.id))
+                    .alpha(if (dragged || child.id in drag.draggedIds) 0.35f else 1f),
             ) {
                 TaskItem(
                     child,

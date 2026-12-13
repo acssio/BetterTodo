@@ -107,6 +107,82 @@ class DragDropTest {
         assertNull(DragDrop.computeDrop(hidden, 0f, 0f, visible, emptySet()))
     }
 
+    // --- Sous-tâches (9-5) ------------------------------------------------------
+    // p (20-60), ses sous-tâches p1 (60-100) et p2 (100-140), puis q (140-180) ; END à 190
+
+    private val nested = listOf(
+        DropElement(DropKind.HEAD, "g", null, Rect(0f, 0f, 100f, 10f)),
+        DropElement(DropKind.TASK, "g", "p", Rect(0f, 20f, 100f, 60f)),
+        DropElement(DropKind.SUBTASK, "g", "p1", Rect(0f, 60f, 100f, 100f), parentId = "p"),
+        DropElement(DropKind.SUBTASK, "g", "p2", Rect(0f, 100f, 100f, 140f), parentId = "p"),
+        DropElement(DropKind.TASK, "g", "q", Rect(0f, 140f, 100f, 180f)),
+        DropElement(DropKind.END, "g", null, Rect(0f, 190f, 100f, 220f)),
+    )
+    private val tops = mapOf("g" to listOf("p", "q"))
+    private val kids = mapOf("p" to listOf("p1", "p2"))
+
+    private fun drop(y: Float, dragged: Set<String> = setOf("x"), canNest: Boolean = true) =
+        DragDrop.computeDrop(nested, 50f, y, tops, dragged, kids, canNest, indent = 20f)!!
+
+    @Test
+    fun hautDUneTacheAvantElle() {
+        val target = drop(22f)
+        assertEquals(0, target.visibleIndex)
+        assertNull(target.parentId)
+        assertEquals(140f, drop(144f).lineY) // Bord haut de q
+        assertEquals(1, drop(144f).visibleIndex)
+    }
+
+    @Test
+    fun milieuDUneTacheDedansALaFin() {
+        val target = drop(40f)
+        assertEquals("p", target.parentId)
+        assertEquals(2, target.visibleIndex)
+        assertEquals(140f, target.lineY) // Sous sa dernière sous-tâche
+        assertEquals(20f, target.lineLeft) // En retrait
+        assertEquals("q", drop(160f).parentId) // q n'a pas de sous-tâche : 0
+        assertEquals(0, drop(160f).visibleIndex)
+    }
+
+    @Test
+    fun basDUneTacheEnTeteDeSesSousTaches() {
+        val target = drop(58f)
+        assertEquals("p", target.parentId)
+        assertEquals(0, target.visibleIndex)
+        // Bas d'une tâche sans sous-tâche : après elle
+        assertNull(drop(178f).parentId)
+        assertEquals(2, drop(178f).visibleIndex)
+    }
+
+    @Test
+    fun surUneSousTache() {
+        assertEquals("p" to 0, drop(70f).let { it.parentId to it.visibleIndex })  // Moitié haute de p1 : avant elle
+        assertEquals("p" to 1, drop(90f).let { it.parentId to it.visibleIndex })  // Moitié basse de p1 : avant p2
+        assertEquals(null to 1, drop(130f).let { it.parentId to it.visibleIndex }) // Sous la dernière : sort, après p
+    }
+
+    @Test
+    fun uneSousTacheGlisseeNeComptepas() {
+        // p1 glissée : sur la moitié haute de p2, index 0 parmi les sœurs restantes
+        assertEquals("p" to 0, drop(110f, dragged = setOf("p1")).let { it.parentId to it.visibleIndex })
+    }
+
+    @Test
+    fun sansCanNestSeulementEntreTachesNormales() {
+        assertNull(drop(40f, canNest = false).parentId)
+        assertEquals(1, drop(45f, canNest = false).visibleIndex)  // Moitié basse de p : après p…
+        assertEquals(140f, drop(45f, canNest = false).lineY)      // …donc sous ses sous-tâches
+        assertEquals(1, drop(80f, canNest = false).visibleIndex)  // Sur une sous-tâche : après son parent
+    }
+
+    @Test
+    fun lesSousTachesDUneTacheGlisseeNeRecoiventRien() {
+        // p glissée : ses sous-tâches la suivent, le doigt sur p1 tombe sur l'élément le plus proche (q ou le haut)
+        val target = DragDrop.computeDrop(nested, 50f, 80f, tops, setOf("p"), kids, canNest = false)!!
+        assertNull(target.parentId)
+        assertEquals(0, target.visibleIndex)
+    }
+
     // --- Défilement et bords -----------------------------------------------
 
     @Test
