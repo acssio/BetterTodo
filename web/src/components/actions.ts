@@ -19,6 +19,7 @@ export interface TaskViewActions {
     createGroup(listId: string, name: string): Promise<void>
     renameGroup(groupId: string, name: string): Promise<void>
     deleteGroup(group: BoardGroup): void
+    toggleSubtasks(task: Task): void // Replier / déplier les sous-tâches d'une tâche (9-6)
 
     // Glisser-déposer
     startTaskDrag(task: Task): void
@@ -41,6 +42,7 @@ export interface TaskViewProps {
     selectedTaskIds: string[] // Tâches sélectionnées
     menuTaskId: string | null // Tâche dont le menu du clic droit est ouvert
     drag: DragState | null    // Glisser-déposer en cours
+    collapsedIds: string[]    // Tâches dont les sous-tâches sont repliées (par appareil, 9-6)
     addingGroup: boolean      // Champ « nouveau groupe » affiché (bouton de l'en-tête)
     onAddingGroupDone: () => void
     mobile: boolean           // Mode mobile : toucher une tâche ouvre l'overlay, un groupe par écran (colonnes)

@@ -115,4 +115,119 @@ class BoardModelTest {
         assertEquals("Supprimer définitivement la tâche faite de « Courses » ?", BoardModel.clearDoneMessage("Courses", 1))
         assertEquals("Supprimer définitivement les 3 tâches faites de « Courses » ?", BoardModel.clearDoneMessage("Courses", 3))
     }
+
+    // --- Sous-tâches (9-4) ---------------------------------------------------------
+
+    // Groupe g : p (avec p1 faite et p2), q ; groupe g2 : r
+    private val p = Task(id = "p", groupId = "g", title = "Parent", position = 0)
+    private val p1 = Task(id = "p1", groupId = "g", title = "Sous 1", position = 0, done = true, parentId = "p")
+    private val p2 = Task(id = "p2", groupId = "g", title = "Sous 2", position = 1, parentId = "p")
+    private val q = Task(id = "q", groupId = "g", title = "Autre", position = 1)
+    private val r = Task(id = "r", groupId = "g2", title = "Ailleurs", position = 0)
+
+    /** Le board comme l'envoie l'API : toutes les tâches à plat, puis rangé. */
+    private val nested = BoardModel.splitSubtasks(
+        Board(list, listOf(BoardGroup("g", "Tâches", 0, listOf(p, p1, p2, q)), BoardGroup("g2", "Plus tard", 1, listOf(r))))
+    )
+
+    private fun subtitles(board: Board) = board.groups.map { group -> group.subtasks.map { it.title } }
+
+    @Test
+    fun lesSousTachesSontRangeesAPart() {
+        assertEquals(listOf(listOf("Parent", "Autre"), listOf("Ailleurs")), titles(nested))
+        assertEquals(listOf(listOf("Sous 1", "Sous 2"), emptyList()), subtitles(nested))
+        assertEquals(5, BoardModel.allTasksOf(nested).size)
+    }
+
+    @Test
+    fun sousTacheModifieeSurPlace() {
+        val updated = BoardModel.applyTask(nested, p2.copy(title = "Renommée"))
+        assertEquals(listOf(listOf("Sous 1", "Renommée"), emptyList()), subtitles(updated))
+    }
+
+    @Test
+    fun retirerDuParentLaMetALaFinDuGroupe() {
+        val updated = BoardModel.applyTask(nested, p2.copy(parentId = null))
+        assertEquals(listOf(listOf("Parent", "Autre", "Sous 2"), listOf("Ailleurs")), titles(updated))
+        assertEquals(listOf(listOf("Sous 1"), emptyList()), subtitles(updated))
+    }
+
+    @Test
+    fun uneTacheQuiChangeDeGroupeEmmeneSesSousTaches() {
+        val updated = BoardModel.applyTask(nested, p.copy(groupId = "g2"))
+        assertEquals(listOf(listOf("Autre"), listOf("Ailleurs", "Parent")), titles(updated))
+        assertEquals(listOf(emptyList(), listOf("Sous 1", "Sous 2")), subtitles(updated))
+        assertEquals(listOf("g2", "g2"), updated.groups[1].subtasks.map { it.groupId })
+    }
+
+    @Test
+    fun glisserUneTacheEmmeneSesSousTaches() {
+        val moved = BoardModel.reorder(nested, listOf("p"), "g2", null)
+        assertEquals(listOf(listOf("Autre"), listOf("Ailleurs", "Parent")), titles(moved))
+        assertEquals(listOf(emptyList(), listOf("Sous 1", "Sous 2")), subtitles(moved))
+        assertEquals(nested, BoardModel.reorder(nested, listOf("p"), "g", "q")) // À sa place : rien ne change
+    }
+
+    @Test
+    fun supprimerUneTacheSupprimeSesSousTaches() {
+        val updated = BoardModel.removeTask(nested, "p")
+        assertEquals(listOf(listOf("Autre"), listOf("Ailleurs")), titles(updated))
+        assertEquals(listOf(emptyList<String>(), emptyList()), subtitles(updated))
+    }
+
+    @Test
+    fun viderLesFaitesEmporteLesSousTachesDUneTacheFaite() {
+        // p1 est faite : elle part, p2 reste
+        assertEquals(listOf(listOf("Sous 2"), emptyList()), subtitles(BoardModel.withoutDone(nested)))
+        // p faite : p2 (à faire) part avec elle
+        val parentDone = BoardModel.applyTask(nested, p.copy(done = true))
+        val cleared = BoardModel.withoutDone(parentDone)
+        assertEquals(listOf(listOf("Autre"), listOf("Ailleurs")), titles(cleared))
+        assertEquals(listOf(emptyList<String>(), emptyList()), subtitles(cleared))
+    }
+
+    @Test
+    fun supprimerUnGroupeCompteLesSousTaches() {
+        assertEquals("Supprimer le groupe « Tâches » et ses 4 tâches ?", BoardModel.deleteGroupMessage(nested.groups[0]))
+    }
+
+    @Test
+    fun messageDeSuppressionDUneTache() {
+        assertEquals("« A » sera supprimée définitivement.", io.github.acssio.bettertodo.ui.deleteMessage("A", 0))
+        assertEquals("« A » et sa sous-tâche seront supprimées définitivement.", io.github.acssio.bettertodo.ui.deleteMessage("A", 1))
+        assertEquals("« A » et ses 3 sous-tâches seront supprimées définitivement.", io.github.acssio.bettertodo.ui.deleteMessage("A", 3))
+    }
+
+    // --- Glisser avec des sous-tâches (9-5) -------------------------------------
+
+    @Test
+    fun glisserDansUneTacheEnFaitUneSousTache() {
+        val moved = BoardModel.reorder(nested, listOf("q"), "g", "p2", parentId = "p") // Avant p2
+        assertEquals(listOf(listOf("Parent"), listOf("Ailleurs")), titles(moved))
+        assertEquals(listOf(listOf("Sous 1", "Autre", "Sous 2"), emptyList()), subtitles(moved))
+        assertEquals("p", BoardModel.allTasksOf(moved).first { it.id == "q" }.parentId)
+    }
+
+    @Test
+    fun glisserALaFinDesSousTachesDUneTacheDUnAutreGroupe() {
+        val moved = BoardModel.reorder(nested, listOf("p2"), "g2", null, parentId = "r")
+        assertEquals(listOf(listOf("Sous 1"), listOf("Sous 2")), subtitles(moved))
+        assertEquals("g2", moved.groups[1].subtasks.single().groupId)
+    }
+
+    @Test
+    fun glisserUneSousTacheEntreDeuxTachesLaFaitSortir() {
+        val moved = BoardModel.reorder(nested, listOf("p1"), "g", "q") // Avant q, parmi les tâches normales
+        assertEquals(listOf(listOf("Parent", "Sous 1", "Autre"), listOf("Ailleurs")), titles(moved))
+        assertNull(BoardModel.allTasksOf(moved).first { it.id == "p1" }.parentId)
+    }
+
+    @Test
+    fun reordonnerDesSoeurs() {
+        val moved = BoardModel.reorder(nested, listOf("p2"), "g", "p1", parentId = "p")
+        assertEquals(listOf(listOf("Sous 2", "Sous 1"), emptyList()), subtitles(moved))
+        // Reposée à sa place : rien ne change
+        assertEquals(nested, BoardModel.reorder(nested, listOf("p2"), "g", null, parentId = "p"))
+        assertEquals(nested, BoardModel.reorder(nested, listOf("p"), "g", "q"))
+    }
 }

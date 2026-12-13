@@ -87,6 +87,31 @@ abstract class TaskStore(
     /** Où est la tâche, affiché quand groupsFor renvoie null (« Liste › Groupe »). */
     open fun placeOf(task: Task): String = ""
 
+    // --- Sous-tâches (9-4) --------------------------------------------------------
+
+    /** L'écran connaît toutes les sous-tâches (une liste) : le panneau peut les afficher et en ajouter. */
+    open val knowsSubtasks: Boolean = false
+
+    /** Les sous-tâches de la tâche parmi celles de l'écran, dans l'ordre. */
+    fun subtasksOf(taskId: String): List<Task> = allTasks.filter { it.parentId == taskId }.sortedBy { it.position }
+
+    /** Sous-tâche : le titre de sa tâche parente, sinon null. */
+    open fun parentTitleOf(task: Task): String? = null
+
+    /** Crée une sous-tâche de parent (seulement là où knowsSubtasks). */
+    open fun createSubtask(parent: Task, title: String) {}
+
+    /** Ouvre la tâche parente d'une sous-tâche dans le panneau. */
+    fun openParent(task: Task) {
+        task.parentId?.let { openTaskId = it }
+    }
+
+    /** « Retirer du parent » : redevient une tâche normale, à la fin de son groupe (comme le serveur). */
+    fun detachFromParent(task: Task) {
+        if (task.parentId == null) return
+        updateTask(task, task.copy(parentId = null), TaskChanges().parentId(null))
+    }
+
     /** Ids des tâches affichées, dans l'ordre de l'écran (pour « Tout » et l'ordre de « Déplacer »). */
     abstract val visibleTaskIds: List<String>
 
@@ -189,7 +214,7 @@ abstract class TaskStore(
     }
 
     /** Tâches à glisser depuis taskId : toute la sélection si elle en fait partie, sinon elle seule (ordre de l'écran). */
-    fun idsToDrag(taskId: String): List<String> {
+    open fun idsToDrag(taskId: String): List<String> {
         return if (taskId in selectedIds) inDisplayOrder(visibleTaskIds, selectedIds) else listOf(taskId)
     }
 
@@ -210,11 +235,18 @@ abstract class TaskStore(
         return inDisplayOrder(visibleTaskIds, selectedIds).mapNotNull { byId[it] }
     }
 
-    /** Supprime la sélection (après confirmation) : l'écran d'abord, puis un DELETE par tâche, l'un après l'autre. */
+    /**
+     * Supprime la sélection (après confirmation) : l'écran d'abord, puis un DELETE par tâche, l'un après l'autre.
+     * Une sous-tâche dont le parent est aussi supprimé n'a pas de DELETE : elle part avec lui (sinon 404).
+     */
     fun deleteSelected() {
-        val tasks = selectedTasks()
+        val ids = selectedIds
+        val tasks = selectedTasks().filter { it.parentId == null || it.parentId !in ids }
         clearSelection()
-        tasks.forEach { removeLocal(it.id) }
+        tasks.forEach { task ->
+            subtasksOf(task.id).forEach { removeLocal(it.id) }
+            removeLocal(task.id)
+        }
         scope.launch {
             try {
                 for (task in tasks) {
@@ -247,7 +279,8 @@ abstract class TaskStore(
         val picker = moving ?: return
         val listId = picker.listId ?: return
         val groupId = picker.groupId ?: return
-        val tasks = selectedTasks()
+        val ids = selectedIds
+        val tasks = selectedTasks().filter { it.parentId == null || it.parentId !in ids } // Une sous-tâche suit son parent
         moving = null
         clearSelection()
 
@@ -266,15 +299,19 @@ abstract class TaskStore(
 
     // --- Modifications ---------------------------------------------------------
 
+    /** Cocher une tâche coche aussi ses sous-tâches ; décocher ne les décoche pas (comme le serveur). */
     fun toggleDone(task: Task) {
         val done = !task.done
+        val children = if (done) subtasksOf(task.id).filter { !it.done } else emptyList()
         if (done && hidesDoneTasks) {
-            leavingIds = leavingIds + task.id
+            val leaving = setOf(task.id) + children.map { it.id }
+            leavingIds = leavingIds + leaving
             scope.launch {
                 delay(LEAVE_DELAY_MS) // Le temps de voir la case se cocher
-                leavingIds = leavingIds - task.id
+                leavingIds = leavingIds - leaving
             }
         }
+        children.forEach { applyLocal(it.copy(done = true)) } // Le serveur les coche avec le parent : pas de requête à part
         updateTask(task, task.copy(done = done), TaskChanges().done(done))
     }
 
@@ -338,9 +375,10 @@ abstract class TaskStore(
         }
     }
 
-    /** Supprime la tâche (après confirmation dans le panneau) et ferme le panneau. */
+    /** Supprime la tâche et ses sous-tâches (après confirmation dans le panneau) et ferme le panneau. */
     fun deleteTask(task: Task) {
         closeTask()
+        subtasksOf(task.id).forEach { removeLocal(it.id) }
         removeLocal(task.id)
         scope.launch {
             try {

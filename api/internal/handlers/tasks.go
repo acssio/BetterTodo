@@ -26,6 +26,7 @@ func NewTaskHandler(pool *pgxpool.Pool) *TaskHandler {
 type task struct {
 	ID        string     `json:"id"`
 	GroupID   string     `json:"group_id"`
+	ParentID  *string    `json:"parent_id"` // Tâche parente (sous-tâche, étape 9-1), ou null
 	Title     string     `json:"title"`
 	Notes     string     `json:"notes"`
 	DueDate   *string    `json:"due_date"`   // "2026-11-18", ou null
@@ -42,7 +43,7 @@ type task struct {
 // taskSelect lit les tâches avec leurs tags regroupés dans un tableau.
 // Toujours suivi d'un WHERE puis de taskGroupBy.
 const taskSelect = `
-	SELECT t.id, t.group_id, t.title, t.notes, t.due_date::text, to_char(t.due_time, 'HH24:MI'),
+	SELECT t.id, t.group_id, t.parent_id, t.title, t.notes, t.due_date::text, to_char(t.due_time, 'HH24:MI'),
 	       t.urgency_id, t.done, t.done_at, t.position,
 	       COALESCE(array_agg(tg.name ORDER BY tg.name) FILTER (WHERE tg.id IS NOT NULL), '{}'),
 	       t.created_at, t.updated_at
@@ -53,16 +54,16 @@ const taskSelect = `
 
 const taskGroupBy = ` GROUP BY t.id`
 
-// Les tâches sont ordonnées dans leur groupe ($1)
+// Les tâches sont ordonnées dans leur groupe ($1), entre tâches du même parent ($2, NULL = tâches normales)
 var taskOrdering = ordering{
 	table:    "tasks",
 	column:   "position",
-	siblings: `SELECT id FROM tasks WHERE group_id = $1 ORDER BY position, created_at`,
+	siblings: `SELECT id FROM tasks WHERE group_id = $1 AND parent_id IS NOT DISTINCT FROM $2 ORDER BY position, created_at`,
 }
 
 func scanTask(row pgx.Row) (task, error) {
 	var t task
-	err := row.Scan(&t.ID, &t.GroupID, &t.Title, &t.Notes, &t.DueDate, &t.DueTime, &t.UrgencyID, &t.Done, &t.DoneAt,
+	err := row.Scan(&t.ID, &t.GroupID, &t.ParentID, &t.Title, &t.Notes, &t.DueDate, &t.DueTime, &t.UrgencyID, &t.Done, &t.DoneAt,
 		&t.Position, &t.Tags, &t.CreatedAt, &t.UpdatedAt)
 	return t, err
 }
@@ -73,7 +74,8 @@ func (h *TaskHandler) get(ctx context.Context, q querier, id string) (task, erro
 }
 
 type createTaskRequest struct {
-	ID        *string  `json:"id"` // Facultatif : id choisi par l'app (création hors ligne, 8-4)
+	ID        *string  `json:"id"`        // Facultatif : id choisi par l'app (création hors ligne, 8-4)
+	ParentID  *string  `json:"parent_id"` // Facultatif : crée une sous-tâche de cette tâche (même groupe)
 	Title     string   `json:"title"`
 	Notes     string   `json:"notes"`
 	DueDate   *string  `json:"due_date"`
@@ -131,6 +133,25 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
+	// Sous-tâche : le parent doit être une tâche normale de ce groupe
+	if req.ParentID != nil {
+		if !requireOwnedRef(w, r, h.pool, sqlOwnsTask, *req.ParentID, "Tâche parente inconnue") {
+			return
+		}
+		parentGroup, message, err := h.checkParent(ctx, *req.ParentID, "")
+		if err != nil {
+			httpjson.ServerError(w, err)
+			return
+		}
+		if message == "" && parentGroup != groupID {
+			message = "La tâche parente doit être dans ce groupe"
+		}
+		if message != "" {
+			badRequest(w, message)
+			return
+		}
+	}
+
 	replay, ok := checkClientID(w, r, h.pool, "tasks", sqlOwnsTask, req.ID)
 	if !ok {
 		return
@@ -149,11 +170,12 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
 		var id string
 		err := tx.QueryRow(ctx,
-			`INSERT INTO tasks (id, group_id, title, notes, due_date, due_time, urgency_id, position)
-			 VALUES (COALESCE($7::uuid, gen_random_uuid()), $1, $2, $3, $4, $5, $6,
-			         (SELECT COALESCE(MAX(position) + 1, 0) FROM tasks WHERE group_id = $1))
+			`INSERT INTO tasks (id, group_id, parent_id, title, notes, due_date, due_time, urgency_id, position)
+			 VALUES (COALESCE($7::uuid, gen_random_uuid()), $1, $8, $2, $3, $4, $5, $6,
+			         (SELECT COALESCE(MAX(position) + 1, 0) FROM tasks
+			          WHERE group_id = $1 AND parent_id IS NOT DISTINCT FROM $8::uuid))
 			 RETURNING id`,
-			groupID, title, req.Notes, req.DueDate, req.DueTime, req.UrgencyID, req.ID).Scan(&id)
+			groupID, title, req.Notes, req.DueDate, req.DueTime, req.UrgencyID, req.ID, req.ParentID).Scan(&id)
 		if err != nil {
 			return err
 		}
@@ -162,7 +184,7 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if req.Position != nil {
-			if err := taskOrdering.move(ctx, tx, []any{groupID}, id, *req.Position); err != nil {
+			if err := taskOrdering.move(ctx, tx, []any{groupID, req.ParentID}, id, *req.Position); err != nil {
 				return err
 			}
 		}
@@ -203,7 +225,8 @@ type updateTaskRequest struct {
 	DueTime   Optional[string]   `json:"due_time"`   // null = enlever l'heure ; demande une échéance
 	UrgencyID Optional[string]   `json:"urgency_id"` // null = enlever l'urgence
 	Done      Optional[bool]     `json:"done"`
-	GroupID   Optional[string]   `json:"group_id"` // Déplacer dans un autre groupe (même d'une autre liste)
+	GroupID   Optional[string]   `json:"group_id"`  // Déplacer dans un autre groupe (même d'une autre liste)
+	ParentID  Optional[string]   `json:"parent_id"` // Devenir la sous-tâche de cette tâche ; null = en sortir
 	Position  Optional[int]      `json:"position"`
 	Tags      Optional[[]string] `json:"tags"` // Remplace TOUS les tags de la tâche
 }
@@ -287,11 +310,51 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 		// done_at : rempli quand on coche (gardé si déjà cochée), vidé quand on décoche
 		changes.setExpr("done_at = CASE WHEN $%d THEN COALESCE(done_at, now()) ELSE NULL END")
 	}
+	if req.GroupID.Set && !requireOwnedRef(w, r, h.pool, sqlOwnsGroup, *req.GroupID.Value, "Groupe inconnu") {
+		return
+	}
+
+	// Place de la tâche après la modification : son groupe et son parent
+	ctx := r.Context()
+	var oldGroup string
+	var oldParent *string
+	if err := h.pool.QueryRow(ctx, `SELECT group_id, parent_id FROM tasks WHERE id = $1`, id).Scan(&oldGroup, &oldParent); err != nil {
+		httpjson.ServerError(w, err)
+		return
+	}
+	newGroup, newParent := oldGroup, oldParent
 	if req.GroupID.Set {
-		if !requireOwnedRef(w, r, h.pool, sqlOwnsGroup, *req.GroupID.Value, "Groupe inconnu") {
+		newGroup = *req.GroupID.Value
+	}
+	if req.ParentID.Set {
+		newParent = req.ParentID.Value
+	} else if newGroup != oldGroup {
+		newParent = nil // Une sous-tâche envoyée dans un autre groupe devient une tâche normale
+	}
+	if req.ParentID.Set && newParent != nil {
+		// Devenir une sous-tâche : le parent décide du groupe
+		if !requireOwnedRef(w, r, h.pool, sqlOwnsTask, *newParent, "Tâche parente inconnue") {
 			return
 		}
-		changes.set("group_id", *req.GroupID.Value)
+		parentGroup, message, err := h.checkParent(ctx, *newParent, id)
+		if err != nil {
+			httpjson.ServerError(w, err)
+			return
+		}
+		if message == "" && req.GroupID.Set && newGroup != parentGroup {
+			message = "group_id doit être celui de la tâche parente"
+		}
+		if message != "" {
+			badRequest(w, message)
+			return
+		}
+		newGroup = parentGroup
+	}
+	if newGroup != oldGroup {
+		changes.set("group_id", newGroup)
+	}
+	if req.ParentID.Set || (oldParent != nil && newParent == nil) {
+		changes.set("parent_id", newParent)
 	}
 	var tags []string
 	if req.Tags.Set {
@@ -302,7 +365,6 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ctx := r.Context()
 	var updated task
 
 	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
@@ -315,18 +377,27 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// Changement de place : nouvelle position, ou à la fin du nouveau groupe
-		if req.Position.Set || req.GroupID.Set {
+		// Les sous-tâches suivent leur parent : même groupe, et cochées avec lui (pas décochées)
+		if newGroup != oldGroup {
+			if _, err := tx.Exec(ctx, `UPDATE tasks SET group_id = $1 WHERE parent_id = $2`, newGroup, id); err != nil {
+				return err
+			}
+		}
+		if req.Done.Set && *req.Done.Value {
+			_, err := tx.Exec(ctx,
+				`UPDATE tasks SET done = true, done_at = COALESCE(done_at, now()) WHERE parent_id = $1 AND NOT done`, id)
+			if err != nil {
+				return err
+			}
+		}
+
+		// Changement de place : nouvelle position, ou à la fin de ses nouvelles voisines
+		if req.Position.Set || req.GroupID.Set || req.ParentID.Set {
 			position := endPosition
 			if req.Position.Set {
 				position = *req.Position.Value
 			}
-
-			var groupID string
-			if err := tx.QueryRow(ctx, `SELECT group_id FROM tasks WHERE id = $1`, id).Scan(&groupID); err != nil {
-				return err
-			}
-			if err := taskOrdering.move(ctx, tx, []any{groupID}, id, position); err != nil {
+			if err := taskOrdering.move(ctx, tx, []any{newGroup, newParent}, id, position); err != nil {
 				return err
 			}
 		}
@@ -353,11 +424,58 @@ func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := deleteRecorded(r.Context(), h.pool, `DELETE FROM tasks WHERE id = $1`, entityTask, id); err != nil {
+	// Les sous-tâches partent avec leur parent. Chacune est notée pour les autres appareils :
+	// une app qui ne connaît pas encore les sous-tâches ne les supprimerait pas d'elle-même.
+	ctx := r.Context()
+	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `DELETE FROM tasks WHERE id = $1 OR parent_id = $1 RETURNING id`, id)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, taskID := range ids {
+			if err := recordDeletion(ctx, tx, userOf(r), entityTask, taskID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		httpjson.ServerError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// checkParent vérifie que parentID peut recevoir taskID comme sous-tâche (taskID vide = nouvelle tâche).
+// Retourne le groupe du parent, ou un message d'erreur pour le client. Un seul niveau de sous-tâches.
+func (h *TaskHandler) checkParent(ctx context.Context, parentID, taskID string) (string, string, error) {
+	if parentID == taskID {
+		return "", "Une tâche ne peut pas être sa propre sous-tâche", nil
+	}
+
+	var group string
+	var grandParent *string
+	if err := h.pool.QueryRow(ctx, `SELECT group_id, parent_id FROM tasks WHERE id = $1`, parentID).Scan(&group, &grandParent); err != nil {
+		return "", "", err
+	}
+	if grandParent != nil {
+		return "", "Une sous-tâche ne peut pas avoir de sous-tâches", nil
+	}
+
+	if taskID != "" {
+		var hasChildren bool
+		if err := h.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE parent_id = $1)`, taskID).Scan(&hasChildren); err != nil {
+			return "", "", err
+		}
+		if hasChildren {
+			return "", "Une tâche qui a des sous-tâches ne peut pas devenir une sous-tâche", nil
+		}
+	}
+	return group, "", nil
 }
 
 // setTaskTags remplace les tags de la tâche par names. Les tags inconnus sont créés.

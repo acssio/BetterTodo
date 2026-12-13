@@ -107,6 +107,10 @@ interface LocalDao {
     @Query("SELECT * FROM tasks WHERE groupId = :groupId ORDER BY position, createdAt")
     suspend fun tasksOf(groupId: String): List<TaskEntity>
 
+    /** Les sous-tâches d'une tâche (9-4), dans l'ordre. */
+    @Query("SELECT * FROM tasks WHERE parentId = :parentId ORDER BY position, createdAt")
+    suspend fun subtasksOf(parentId: String): List<TaskEntity>
+
     /** Toutes les tâches d'une liste, dans l'ordre de leur groupe. */
     @Query(
         """SELECT t.* FROM tasks t JOIN task_groups g ON g.id = t.groupId

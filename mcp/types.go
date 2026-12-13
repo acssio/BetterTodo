@@ -26,6 +26,7 @@ type apiGroup struct {
 type apiTask struct {
 	ID        string   `json:"id"`
 	GroupID   string   `json:"group_id"`
+	ParentID  *string  `json:"parent_id"` // Tâche parente (sous-tâche), ou null
 	Title     string   `json:"title"`
 	Notes     string   `json:"notes"`
 	DueDate   *string  `json:"due_date"`
@@ -49,7 +50,8 @@ type apiDueTask struct {
 	List struct {
 		Name string `json:"name"`
 	} `json:"list"`
-	GroupName string `json:"group_name"`
+	GroupName   string  `json:"group_name"`
+	ParentTitle *string `json:"parent_title"` // Titre du parent pour une sous-tâche
 }
 
 type apiUrgencyLevel struct {

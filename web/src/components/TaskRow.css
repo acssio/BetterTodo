@@ -80,8 +80,9 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    flex-shrink: 0;
-    max-width: 160px;
+    flex: 0 1 auto;
+    min-width: 0; /* Se réduit (avec « … ») plutôt que le titre, voir plus bas */
+    max-width: 220px; /* « Liste › Parent » pour une sous-tâche */
     padding: 2px 7px;
     border-radius: 6px;
     background: var(--tag-bg);
@@ -137,4 +138,28 @@
     .row-due {
         display: none;
     }
+}
+
+/* Listes intelligentes : le titre garde sa place (jusqu'à 55 % de la ligne), c'est le badge
+   « Liste › Parent » qui se réduit (9-2) */
+.TaskRow:has(.row-list) .row-title {
+    flex-shrink: 0;
+    max-width: 55%;
+}
+
+/* Nom de la liste (et du parent) : coupé avec « … » */
+.row-list-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Sous-tâche (9-2) : en retrait sous son parent, case alignée sous son titre */
+.TaskRow.subtask {
+    padding-left: 42px;
+}
+
+/* Glisser en cours : les tâches glissées iront dans les sous-tâches de cette ligne (9-3) */
+.TaskRow.drop-into {
+    background: var(--selected);
+    box-shadow: inset 3px 0 0 var(--accent);
 }

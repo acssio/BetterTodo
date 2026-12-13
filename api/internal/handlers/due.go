@@ -32,34 +32,36 @@ type dueList struct {
 	Icon  string `json:"icon"`
 }
 
-// dueTask : une tâche + sa liste et le nom de son groupe (les champs de task sont au même niveau en JSON).
+// dueTask : une tâche + sa liste, le nom de son groupe et le titre de son parent (les champs de task sont au même niveau en JSON).
 type dueTask struct {
 	task
-	List      dueList `json:"list"`
-	GroupName string  `json:"group_name"`
+	List        dueList `json:"list"`
+	GroupName   string  `json:"group_name"`
+	ParentTitle *string `json:"parent_title"` // Titre du parent pour une sous-tâche (« Liste › Parent »), sinon null
 }
 
 const dueSelect = `
-	SELECT t.id, t.group_id, t.title, t.notes, t.due_date::text, to_char(t.due_time, 'HH24:MI'),
+	SELECT t.id, t.group_id, t.parent_id, t.title, t.notes, t.due_date::text, to_char(t.due_time, 'HH24:MI'),
 	       t.urgency_id, t.done, t.done_at, t.position,
 	       COALESCE(array_agg(tg.name ORDER BY tg.name) FILTER (WHERE tg.id IS NOT NULL), '{}'),
 	       t.created_at, t.updated_at,
-	       l.id, l.name, l.color, l.icon, g.name
+	       l.id, l.name, l.color, l.icon, g.name, p.title
 	FROM tasks t
 	JOIN task_groups g     ON g.id = t.group_id
 	JOIN lists l           ON l.id = g.list_id
+	LEFT JOIN tasks p      ON p.id = t.parent_id
 	LEFT JOIN task_tags tt ON tt.task_id = t.id
 	LEFT JOIN tags tg      ON tg.id = tt.tag_id
 	WHERE l.user_id = $1 AND NOT t.done AND t.due_date IS NOT NULL
 	  AND ($2::date IS NULL OR t.due_date <= $2::date)
-	GROUP BY t.id, l.id, g.id
+	GROUP BY t.id, l.id, g.id, p.id
 	ORDER BY t.due_date, t.due_time NULLS LAST, l.position, g.position, t.position`
 
 func scanDueTask(row pgx.Row) (dueTask, error) {
 	var d dueTask
-	err := row.Scan(&d.ID, &d.GroupID, &d.Title, &d.Notes, &d.DueDate, &d.DueTime, &d.UrgencyID, &d.Done, &d.DoneAt,
+	err := row.Scan(&d.ID, &d.GroupID, &d.ParentID, &d.Title, &d.Notes, &d.DueDate, &d.DueTime, &d.UrgencyID, &d.Done, &d.DoneAt,
 		&d.Position, &d.Tags, &d.CreatedAt, &d.UpdatedAt,
-		&d.List.ID, &d.List.Name, &d.List.Color, &d.List.Icon, &d.GroupName)
+		&d.List.ID, &d.List.Name, &d.List.Color, &d.List.Icon, &d.GroupName, &d.ParentTitle)
 	return d, err
 }
 

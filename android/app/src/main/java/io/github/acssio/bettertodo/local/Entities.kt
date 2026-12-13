@@ -19,6 +19,7 @@ import androidx.room.PrimaryKey
  *   groupe de listes supprimé → ses listes restent, hors groupe (SET_NULL)
  *   liste → ses groupes → leurs tâches → leurs tags de tâche (CASCADE)
  *   niveau d'urgence supprimé → ses tâches passent sans urgence (SET_NULL)
+ *   tâche supprimée → ses sous-tâches (CASCADE, 9-4)
  */
 
 /** Un groupe de listes (list_folders). */
@@ -73,14 +74,18 @@ data class UrgencyEntity(
     val createdAt: Long,
 )
 
-/** Une tâche (tasks). Jamais d'heure sans date (vérifié par LocalApi, comme la contrainte du serveur). */
+/**
+ * Une tâche (tasks). Jamais d'heure sans date (vérifié par LocalApi, comme la contrainte du serveur).
+ * Sous-tâche (9-4) : parentId = sa tâche parente, toujours dans le même groupe, un seul niveau.
+ */
 @Entity(
     tableName = "tasks",
     foreignKeys = [
         ForeignKey(GroupEntity::class, ["id"], ["groupId"], onDelete = ForeignKey.CASCADE),
         ForeignKey(UrgencyEntity::class, ["id"], ["urgencyId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(TaskEntity::class, ["id"], ["parentId"], onDelete = ForeignKey.CASCADE),
     ],
-    indices = [Index("groupId"), Index("urgencyId")],
+    indices = [Index("groupId"), Index("urgencyId"), Index("parentId")],
 )
 data class TaskEntity(
     @PrimaryKey val id: String,
@@ -92,8 +97,9 @@ data class TaskEntity(
     val urgencyId: String? = null,
     val done: Boolean = false,
     val doneAt: Long? = null,
-    val position: Int,             // Dans son groupe
+    val position: Int,             // Parmi ses voisines : les tâches normales du groupe, ou les sous-tâches du parent
     val createdAt: Long,
+    val parentId: String? = null,  // null = tâche normale
 )
 
 /** Un tag (tags). Le nom est unique. */

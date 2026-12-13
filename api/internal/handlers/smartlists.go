@@ -345,20 +345,21 @@ func (h *SmartListHandler) Delete(w http.ResponseWriter, r *http.Request) {
 // Par urgence : du plus urgent au moins urgent, puis par échéance. Par tags : par échéance.
 // Les tâches sans échéance viennent après celles qui en ont une.
 const smartTasksSelect = `
-	SELECT t.id, t.group_id, t.title, t.notes, t.due_date::text, to_char(t.due_time, 'HH24:MI'),
+	SELECT t.id, t.group_id, t.parent_id, t.title, t.notes, t.due_date::text, to_char(t.due_time, 'HH24:MI'),
 	       t.urgency_id, t.done, t.done_at, t.position,
 	       COALESCE(array_agg(tg.name ORDER BY tg.name) FILTER (WHERE tg.id IS NOT NULL), '{}'),
 	       t.created_at, t.updated_at,
-	       l.id, l.name, l.color, l.icon, g.name
+	       l.id, l.name, l.color, l.icon, g.name, p.title
 	FROM tasks t
 	JOIN task_groups g     ON g.id = t.group_id
 	JOIN lists l           ON l.id = g.list_id
+	LEFT JOIN tasks p      ON p.id = t.parent_id
 	JOIN smart_lists s     ON s.id = $2 AND s.user_id = $1
 	LEFT JOIN urgency_levels ul ON ul.id = t.urgency_id
 	LEFT JOIN task_tags tt ON tt.task_id = t.id
 	LEFT JOIN tags tg      ON tg.id = tt.tag_id
 	WHERE l.user_id = $1 AND NOT t.done AND ` + sqlSmartMatch + `
-	GROUP BY t.id, l.id, g.id, s.id, ul.id
+	GROUP BY t.id, l.id, g.id, s.id, ul.id, p.id
 	ORDER BY CASE WHEN s.kind = 'urgency' THEN ul.rank END DESC NULLS LAST,
 	         t.due_date NULLS LAST, t.due_time NULLS LAST, l.position, g.position, t.position`
 

@@ -82,14 +82,21 @@ class TaskDragState {
     var target by mutableStateOf<DropTarget?>(null)
         private set
 
+    /** Les tâches glissées peuvent devenir des sous-tâches (aucune n'a de sous-tâches, 9-5). */
+    var canNest = false
+        private set
+
     val dragging: Boolean get() = draggedIds.isNotEmpty()
 
     /** La tâche sous le doigt (coordonnées de la fenêtre), ou null. */
     fun taskAt(point: Offset): String? {
-        return elements.values.firstOrNull { it.kind == DropKind.TASK && !it.rect.isEmpty && it.rect.contains(point) }?.taskId
+        return elements.values.firstOrNull {
+            (it.kind == DropKind.TASK || it.kind == DropKind.SUBTASK) && !it.rect.isEmpty && it.rect.contains(point)
+        }?.taskId
     }
 
-    fun start(ids: List<String>, title: String, at: Offset) {
+    fun start(ids: List<String>, title: String, at: Offset, nest: Boolean = false) {
+        canNest = nest
         draggedIds = ids
         draggedTitle = title
         pointer = at
@@ -100,8 +107,8 @@ class TaskDragState {
     }
 
     /** Recalcule la cible (à chaque image : les tâches bougent pendant le défilement automatique). */
-    fun updateTarget(visibleIds: Map<String, List<String>>) {
-        target = DragDrop.computeDrop(elements.values, pointer.x, pointer.y, visibleIds, draggedIds.toSet())
+    fun updateTarget(visibleIds: Map<String, List<String>>, children: Map<String, List<String>>, indent: Float, collapsed: Set<String>) {
+        target = DragDrop.computeDrop(elements.values, pointer.x, pointer.y, visibleIds, draggedIds.toSet(), children, canNest, indent, collapsed)
     }
 
     fun stop() {
@@ -115,11 +122,11 @@ class TaskDragState {
  * placement, et il est retiré quand il quitte la composition (tâche sortie de l'écran).
  */
 @Composable
-fun TaskDragState.track(key: String, kind: DropKind, groupId: String, taskId: String? = null): Modifier {
+fun TaskDragState.track(key: String, kind: DropKind, groupId: String, taskId: String? = null, parentId: String? = null): Modifier {
     DisposableEffect(key) {
         onDispose { elements.remove(key) }
     }
-    return Modifier.onGloballyPositioned { elements[key] = DropElement(kind, groupId, taskId, it.boundsInRoot()) }
+    return Modifier.onGloballyPositioned { elements[key] = DropElement(kind, groupId, taskId, it.boundsInRoot(), parentId) }
 }
 
 /** Déclare une liste qui défile (pour le défilement automatique). */
@@ -204,8 +211,14 @@ fun Modifier.taskDragGesture(
  * page voisine après 0,5 s contre le bord (vue colonnes), et nouvelle cible.
  */
 @Composable
-fun TaskDragLoop(drag: TaskDragState, visibleIds: () -> Map<String, List<String>>) {
+fun TaskDragLoop(
+    drag: TaskDragState,
+    visibleIds: () -> Map<String, List<String>>,
+    children: () -> Map<String, List<String>>,
+    collapsed: () -> Set<String>,
+) {
     val density = LocalDensity.current
+    val indent = with(density) { 20.dp.toPx() } // Ligne bleue en retrait parmi des sous-tâches
     val edge = with(density) { 56.dp.toPx() }     // Zone près du haut / du bas qui fait défiler
     val maxSpeed = with(density) { 6.dp.toPx() }  // Vitesse au plus près du bord, par image
     val side = with(density) { 28.dp.toPx() }     // Bord gauche / droit (vue colonnes)
@@ -231,7 +244,7 @@ fun TaskDragLoop(drag: TaskDragState, visibleIds: () -> Map<String, List<String>
                     sideSince = now // Encore 0,5 s pour passer au groupe suivant
                 }
             }
-            drag.updateTarget(visibleIds())
+            drag.updateTarget(visibleIds(), children(), indent, collapsed())
         }
     }
 }

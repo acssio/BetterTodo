@@ -7,3 +7,12 @@
     position: relative;
     z-index: 1;
 }
+
+/* Ligne de dépôt parmi les sous-tâches d'une tâche (9-3) : en retrait comme elles */
+.drop-indicator.drop-subtask {
+    margin-left: 24px;
+}
+
+.SectionsView .drop-indicator.drop-subtask {
+    margin-left: 42px;
+}

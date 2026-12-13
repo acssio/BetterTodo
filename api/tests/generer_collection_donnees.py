@@ -1,5 +1,5 @@
 """
-Génère la collection Postman des données (étape 2b, complétée en 3c-2b, 3e, 7-3, 7-5 et 8-4).
+Génère la collection Postman des données (étape 2b, complétée en 3c-2b, 3e, 7-3, 7-5, 8-4 et 9-1).
 
 Usage, depuis la racine du projet :
     python3 api/tests/generer_collection_donnees.py api/tests/bettertodo-api-donnees.postman_collection.json
@@ -431,6 +431,108 @@ req("B ne voit pas les suppressions de A", "GET", "/sync", token="tokenB", tests
     "pm.test('aucune', () => pm.expect(b.deleted.map(d => d.id)).to.not.include(pm.collectionVariables.get('syncList')));",
     "pm.test('son propre compte', () => pm.expect(b.user.id).to.eql(pm.collectionVariables.get('tokenBId')));"])
 
+# --- Sous-tâches (étape 9-1) --------------------------------------------------------
+# Un seul niveau ; une sous-tâche reste dans le groupe de son parent ; positions comptées entre tâches du même parent.
+V = "const v = k => pm.collectionVariables.get(k);"
+req("Liste « Déménagement »", "POST", "/lists", body={"name": "Déménagement"}, tests=[
+    status(201), J, "pm.collectionVariables.set('subList', b.id);"])
+req("Son groupe par défaut", "GET", "/lists/{{subList}}/board", tests=[
+    status(200), J, "pm.collectionVariables.set('subG1', b.groups[0].id);"])
+req("Groupe « Plus tard »", "POST", "/lists/{{subList}}/groups", body={"name": "Plus tard"}, tests=[
+    status(201), J, "pm.collectionVariables.set('subG2', b.id);"])
+for title, var in (("Emballer", "subParent"), ("Ranger", "subOther")):
+    req(f"Tâche « {title} »", "POST", "/groups/{{subG1}}/tasks", body={"title": title}, tests=[
+        status(201), J, "pm.test('pas de parent', () => pm.expect(b.parent_id).to.eql(null));",
+        f"pm.collectionVariables.set('{var}', b.id);"])
+req("Sous-tâche « Cartons »", "POST", "/groups/{{subG1}}/tasks", body={"title": "Cartons", "parent_id": "{{subParent}}"}, tests=[
+    status(201), J, V,
+    "pm.test('parent et position 0', () => { pm.expect(b.parent_id).to.eql(v('subParent')); pm.expect(b.position).to.eql(0); });",
+    "pm.collectionVariables.set('subA', b.id);"])
+req("Sous-tâche « Camion »", "POST", "/groups/{{subG1}}/tasks", body={"title": "Camion", "parent_id": "{{subParent}}"}, tests=[
+    status(201), J, "pm.test('position 1 parmi les sous-tâches', () => pm.expect(b.position).to.eql(1));",
+    "pm.collectionVariables.set('subB', b.id);"])
+req("Tâche « Clés » : les sous-tâches ne comptent pas", "POST", "/groups/{{subG1}}/tasks", body={"title": "Clés"}, tests=[
+    status(201), J, "pm.test('position 2 (après Emballer et Ranger)', () => pm.expect(b.position).to.eql(2));",
+    "pm.collectionVariables.set('subKeys', b.id);"])
+req("Sous-tâche d'une sous-tâche : refusée", "POST", "/groups/{{subG1}}/tasks", body={"title": "X", "parent_id": "{{subA}}"}, tests=[
+    status(400), "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('Une sous-tâche ne peut pas avoir de sous-tâches'));"])
+req("Parent dans un autre groupe : refusé", "POST", "/groups/{{subG2}}/tasks", body={"title": "X", "parent_id": "{{subParent}}"}, tests=[
+    status(400), "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('La tâche parente doit être dans ce groupe'));"])
+req("Parent inconnu : refusé", "POST", "/groups/{{subG1}}/tasks",
+    body={"title": "X", "parent_id": "00000000-0000-4000-8000-000000000000"}, tests=[
+    status(400), "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('Tâche parente inconnue'));"])
+req("B ne peut pas prendre une tâche de A comme parent", "PATCH", "/tasks/{{taskOfB}}", token="tokenB",
+    body={"parent_id": "{{subParent}}"}, tests=[status(400)])
+req("Une tâche avec des sous-tâches ne peut pas devenir une sous-tâche", "PATCH", "/tasks/{{subParent}}",
+    body={"parent_id": "{{subOther}}"}, tests=[
+    status(400), "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('Une tâche qui a des sous-tâches ne peut pas devenir une sous-tâche'));"])
+req("Sa propre sous-tâche : refusée", "PATCH", "/tasks/{{subOther}}", body={"parent_id": "{{subOther}}"}, tests=[status(400)])
+req("« Clés » devient la 1re sous-tâche d'Emballer", "PATCH", "/tasks/{{subKeys}}",
+    body={"parent_id": "{{subParent}}", "position": 0}, tests=[
+    status(200), J, V, "pm.test('parent et position 0', () => { pm.expect(b.parent_id).to.eql(v('subParent')); pm.expect(b.position).to.eql(0); });"])
+req("Board : ordre des sous-tâches", "GET", "/lists/{{subList}}/board", tests=[
+    status(200), J, V,
+    "const tasks = b.groups[0].tasks;",
+    "const kids = tasks.filter(t => t.parent_id === v('subParent')).sort((x, y) => x.position - y.position);",
+    "pm.test('Clés, Cartons, Camion', () => pm.expect(kids.map(t => t.title)).to.eql(['Clés', 'Cartons', 'Camion']));",
+    "pm.test('positions 0, 1, 2', () => pm.expect(kids.map(t => t.position)).to.eql([0, 1, 2]));",
+    "pm.test('tâches normales : Emballer, Ranger', () => pm.expect(tasks.filter(t => !t.parent_id).map(t => t.title)).to.eql(['Emballer', 'Ranger']));"])
+req("group_id différent de celui du parent : refusé", "PATCH", "/tasks/{{subKeys}}",
+    body={"parent_id": "{{subParent}}", "group_id": "{{subG2}}"}, tests=[
+    status(400), "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('group_id doit être celui de la tâche parente'));"])
+req("Déplacer Emballer dans « Plus tard »", "PATCH", "/tasks/{{subParent}}", body={"group_id": "{{subG2}}"}, tests=[status(200)])
+req("… ses sous-tâches le suivent", "GET", "/lists/{{subList}}/board", tests=[
+    status(200), J, V,
+    "pm.test('3 sous-tâches dans Plus tard', () => pm.expect(b.groups[1].tasks.filter(t => t.parent_id === v('subParent')).length).to.eql(3));",
+    "pm.test('il ne reste que Ranger dans le 1er groupe', () => pm.expect(b.groups[0].tasks.map(t => t.title)).to.eql(['Ranger']));"])
+req("Sous-tâche envoyée dans un autre groupe : elle sort du parent", "PATCH", "/tasks/{{subB}}", body={"group_id": "{{subG1}}"}, tests=[
+    status(200), J, V,
+    "pm.test('tâche normale du groupe', () => { pm.expect(b.parent_id).to.eql(null); pm.expect(b.group_id).to.eql(v('subG1')); });",
+    "pm.test('à la fin (après Ranger)', () => pm.expect(b.position).to.eql(1));"])
+req("Sortir « Cartons » du parent (parent_id null)", "PATCH", "/tasks/{{subA}}", body={"parent_id": None}, tests=[
+    status(200), J, V,
+    "pm.test('tâche normale, même groupe, à la fin', () => {",
+    "    pm.expect(b.parent_id).to.eql(null);",
+    "    pm.expect(b.group_id).to.eql(v('subG2'));",
+    "    pm.expect(b.position).to.eql(1);",
+    "});"])
+req("Cocher Emballer", "PATCH", "/tasks/{{subParent}}", body={"done": True}, tests=[status(200)])
+req("… sa sous-tâche Clés est cochée aussi", "GET", "/tasks/{{subKeys}}", tests=[
+    status(200), J, "pm.test('done + done_at', () => { pm.expect(b.done).to.eql(true); pm.expect(b.done_at).to.be.a('string'); });"])
+req("Décocher Emballer", "PATCH", "/tasks/{{subParent}}", body={"done": False}, tests=[status(200)])
+req("… Clés reste cochée", "GET", "/tasks/{{subKeys}}", tests=[
+    status(200), J, "pm.test('done', () => pm.expect(b.done).to.eql(true));"])
+req("Clés : décochée, avec une échéance", "PATCH", "/tasks/{{subKeys}}", body={"done": False, "due_date": "2026-11-20"}, tests=[status(200)])
+req("Camion (tâche normale) : une échéance", "PATCH", "/tasks/{{subB}}", body={"due_date": "2026-11-21"}, tests=[status(200)])
+req("Planifié : la sous-tâche donne le titre de son parent", "GET", "/tasks/due", tests=[
+    status(200), J, V,
+    "const keys = b.find(t => t.id === v('subKeys'));",
+    "pm.test('parent_id et parent_title', () => { pm.expect(keys.parent_id).to.eql(v('subParent')); pm.expect(keys.parent_title).to.eql('Emballer'); });",
+    "pm.test('null pour une tâche normale', () => pm.expect(b.find(t => t.id === v('subB')).parent_title).to.eql(null));"])
+req("Synchro : les parents avant leurs sous-tâches", "GET", "/sync", tests=[
+    status(200), J, V,
+    "const ids = b.tasks.map(t => t.id);",
+    "pm.test('Emballer avant Clés', () => pm.expect(ids.indexOf(v('subParent'))).to.be.below(ids.indexOf(v('subKeys'))));",
+    "pm.test('parent_id envoyé', () => pm.expect(b.tasks.find(t => t.id === v('subKeys')).parent_id).to.eql(v('subParent')));",
+    "pm.collectionVariables.set('cursorSub', b.cursor);"])
+req("Sous-tâche « Scotch » (pas cochée)", "POST", "/groups/{{subG2}}/tasks", body={"title": "Scotch", "parent_id": "{{subParent}}"}, tests=[
+    status(201), J, "pm.collectionVariables.set('subTape', b.id);"])
+req("Cocher Emballer (Clés et Scotch avec)", "PATCH", "/tasks/{{subParent}}", body={"done": True}, tests=[status(200)])
+req("Décocher Scotch (le parent reste fait)", "PATCH", "/tasks/{{subTape}}", body={"done": False}, tests=[status(200)])
+req("Vider les faites : le parent part avec toutes ses sous-tâches", "DELETE", "/lists/{{subList}}/done-tasks", tests=[
+    status(200), J, "pm.test('3 supprimées (Emballer, Clés, Scotch)', () => pm.expect(b.deleted).to.eql(3));"])
+req("… Scotch n'existe plus", "GET", "/tasks/{{subTape}}", tests=[status(404)])
+req("Sous-tâche « Étiquettes » de Ranger", "POST", "/groups/{{subG1}}/tasks", body={"title": "Étiquettes", "parent_id": "{{subOther}}"}, tests=[
+    status(201), J, "pm.collectionVariables.set('subLabel', b.id);"])
+req("Supprimer Ranger", "DELETE", "/tasks/{{subOther}}", tests=[status(204)])
+req("… sa sous-tâche est supprimée", "GET", "/tasks/{{subLabel}}", tests=[status(404)])
+req("Synchro : chaque suppression est notée", "GET", "/sync?since={{cursorSub}}", tests=[
+    status(200), J, V,
+    "const gone = b.deleted.filter(d => d.type === 'task').map(d => d.id);",
+    "pm.test('parents et sous-tâches', () => pm.expect(gone).to.include.members(",
+    "    [v('subParent'), v('subKeys'), v('subTape'), v('subOther'), v('subLabel')]));"])
+req("Supprimer la liste « Déménagement »", "DELETE", "/lists/{{subList}}", tests=[status(204)])
+
 # --- Ménage : l'admin supprime les deux comptes de test (et toutes leurs données) ---
 req("Admin supprime le compte A", "DELETE", "/admin/users/{{tokenId}}", token="adminToken", tests=[status(204)])
 req("Admin supprime le compte B", "DELETE", "/admin/users/{{tokenBId}}", token="adminToken", tests=[status(204)])
@@ -438,7 +540,7 @@ req("La session de B ne marche plus", "GET", "/lists", token="tokenB", tests=[st
 
 collection = {
     "info": {
-        "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e et 8-4)",
+        "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4 et 9-1)",
         "description": "Listes, groupes, tâches, tags, niveaux d'urgence, ordre et isolation entre utilisateurs. "
                        "À lancer dans l'ordre, avec --env-var adminEmail=… --env-var adminPassword=… "
                        "(voir docs/etapes/02b-api-donnees.md et 03e-admin-et-icones.md).",

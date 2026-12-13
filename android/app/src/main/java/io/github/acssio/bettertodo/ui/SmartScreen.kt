@@ -137,6 +137,7 @@ private fun SmartSections(model: SmartModel) {
                         onLongPress = { model.toggleSelection(due.task) },
                         origin = due.list,
                         selected = due.task.id in model.selectedIds,
+                        parentTitle = due.parentTitle, // Sous-tâche : « Liste › Parent »
                     )
                     HorizontalDivider(color = Palette.border)
                 }

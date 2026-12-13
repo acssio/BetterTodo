@@ -252,4 +252,39 @@ class SyncEngineTest {
         engine.syncNow()
         assertEquals(listOf("Du site"), local.smartLists().map { it.name })
     }
+
+    /** Sous-tâches (9-4) : premier lien (parent envoyé avant ses sous-tâches) et récupération. */
+    @Test
+    fun sousTachesSynchronisees() = runBlocking {
+        // Sur le téléphone, sans serveur : une sous-tâche créée avant… mais placée en tête par sa position
+        val list = local.createList("Maison", null)
+        val group = local.board(list.id).groups.first().id
+        val parent = local.createTask(group, "Cuisine")
+        val child = local.createTask(group, "Four", parentId = parent.id)
+        engine.useAccount(user.id)
+        engine.connect(server)
+        engine.syncNow() // Premier lien : le téléphone est envoyé au serveur
+        val posts = server.received.indices.filter { server.received[it] == "POST /groups/$group/tasks" }
+        assertEquals(2, posts.size)
+        assertTrue(server.bodies[posts[0]]!!.contains(parent.id) && !server.bodies[posts[0]]!!.contains("parent_id"))
+        assertTrue(server.bodies[posts[1]]!!.contains("\"parent_id\":\"${parent.id}\""))
+
+        // Modification locale : la requête porte parent_id
+        local.updateTask(child.id, TaskChanges().parentId(null))
+        engine.syncNow()
+        assertEquals("""{"parent_id":null}""", server.bodies.last())
+
+        // Récupération : une sous-tâche écrite sur le site (son parent arrive avant elle)
+        server.next = SyncData(
+            cursor = "c1",
+            user = user,
+            tasks = listOf(
+                Task("t0000000-0000-0000-0000-000000000002", group, "Salon", position = 2),
+                Task("t0000000-0000-0000-0000-000000000003", group, "Canapé", position = 0, parentId = "t0000000-0000-0000-0000-000000000002"),
+            ),
+        )
+        engine.syncNow()
+        val tasks = local.board(list.id).groups.single().tasks
+        assertEquals("t0000000-0000-0000-0000-000000000002", tasks.first { it.title == "Canapé" }.parentId)
+    }
 }

@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e et 8-4)",
+    "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4 et 9-1)",
     "description": "Listes, groupes, tâches, tags, niveaux d'urgence, ordre et isolation entre utilisateurs. À lancer dans l'ordre, avec --env-var adminEmail=… --env-var adminPassword=… (voir docs/etapes/02b-api-donnees.md et 03e-admin-et-icones.md).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -4353,7 +4353,1229 @@
       ]
     },
     {
-      "name": "143 Admin supprime le compte A",
+      "name": "143 Liste « Déménagement »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/lists",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Déménagement\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('subList', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "144 Son groupe par défaut",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists/{{subList}}/board",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('subG1', b.groups[0].id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "145 Groupe « Plus tard »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/lists/{{subList}}/groups",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Plus tard\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('subG2', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "146 Tâche « Emballer »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG1}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Emballer\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.test('pas de parent', () => pm.expect(b.parent_id).to.eql(null));",
+              "pm.collectionVariables.set('subParent', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "147 Tâche « Ranger »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG1}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Ranger\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.test('pas de parent', () => pm.expect(b.parent_id).to.eql(null));",
+              "pm.collectionVariables.set('subOther', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "148 Sous-tâche « Cartons »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG1}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Cartons\",\n  \"parent_id\": \"{{subParent}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('parent et position 0', () => { pm.expect(b.parent_id).to.eql(v('subParent')); pm.expect(b.position).to.eql(0); });",
+              "pm.collectionVariables.set('subA', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "149 Sous-tâche « Camion »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG1}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Camion\",\n  \"parent_id\": \"{{subParent}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.test('position 1 parmi les sous-tâches', () => pm.expect(b.position).to.eql(1));",
+              "pm.collectionVariables.set('subB', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "150 Tâche « Clés » : les sous-tâches ne comptent pas",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG1}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Clés\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.test('position 2 (après Emballer et Ranger)', () => pm.expect(b.position).to.eql(2));",
+              "pm.collectionVariables.set('subKeys', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "151 Sous-tâche d'une sous-tâche : refusée",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG1}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"X\",\n  \"parent_id\": \"{{subA}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('Une sous-tâche ne peut pas avoir de sous-tâches'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "152 Parent dans un autre groupe : refusé",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG2}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"X\",\n  \"parent_id\": \"{{subParent}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('La tâche parente doit être dans ce groupe'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "153 Parent inconnu : refusé",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG1}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"X\",\n  \"parent_id\": \"00000000-0000-4000-8000-000000000000\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('Tâche parente inconnue'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "154 B ne peut pas prendre une tâche de A comme parent",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{taskOfB}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"parent_id\": \"{{subParent}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "155 Une tâche avec des sous-tâches ne peut pas devenir une sous-tâche",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subParent}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"parent_id\": \"{{subOther}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('Une tâche qui a des sous-tâches ne peut pas devenir une sous-tâche'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "156 Sa propre sous-tâche : refusée",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subOther}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"parent_id\": \"{{subOther}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "157 « Clés » devient la 1re sous-tâche d'Emballer",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subKeys}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"parent_id\": \"{{subParent}}\",\n  \"position\": 0\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('parent et position 0', () => { pm.expect(b.parent_id).to.eql(v('subParent')); pm.expect(b.position).to.eql(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "158 Board : ordre des sous-tâches",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists/{{subList}}/board",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "const tasks = b.groups[0].tasks;",
+              "const kids = tasks.filter(t => t.parent_id === v('subParent')).sort((x, y) => x.position - y.position);",
+              "pm.test('Clés, Cartons, Camion', () => pm.expect(kids.map(t => t.title)).to.eql(['Clés', 'Cartons', 'Camion']));",
+              "pm.test('positions 0, 1, 2', () => pm.expect(kids.map(t => t.position)).to.eql([0, 1, 2]));",
+              "pm.test('tâches normales : Emballer, Ranger', () => pm.expect(tasks.filter(t => !t.parent_id).map(t => t.title)).to.eql(['Emballer', 'Ranger']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "159 group_id différent de celui du parent : refusé",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subKeys}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"parent_id\": \"{{subParent}}\",\n  \"group_id\": \"{{subG2}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().error).to.eql('group_id doit être celui de la tâche parente'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "160 Déplacer Emballer dans « Plus tard »",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subParent}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"group_id\": \"{{subG2}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "161 … ses sous-tâches le suivent",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists/{{subList}}/board",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('3 sous-tâches dans Plus tard', () => pm.expect(b.groups[1].tasks.filter(t => t.parent_id === v('subParent')).length).to.eql(3));",
+              "pm.test('il ne reste que Ranger dans le 1er groupe', () => pm.expect(b.groups[0].tasks.map(t => t.title)).to.eql(['Ranger']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "162 Sous-tâche envoyée dans un autre groupe : elle sort du parent",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subB}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"group_id\": \"{{subG1}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('tâche normale du groupe', () => { pm.expect(b.parent_id).to.eql(null); pm.expect(b.group_id).to.eql(v('subG1')); });",
+              "pm.test('à la fin (après Ranger)', () => pm.expect(b.position).to.eql(1));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "163 Sortir « Cartons » du parent (parent_id null)",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subA}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"parent_id\": null\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('tâche normale, même groupe, à la fin', () => {",
+              "    pm.expect(b.parent_id).to.eql(null);",
+              "    pm.expect(b.group_id).to.eql(v('subG2'));",
+              "    pm.expect(b.position).to.eql(1);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "164 Cocher Emballer",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subParent}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"done\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "165 … sa sous-tâche Clés est cochée aussi",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/tasks/{{subKeys}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('done + done_at', () => { pm.expect(b.done).to.eql(true); pm.expect(b.done_at).to.be.a('string'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "166 Décocher Emballer",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subParent}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"done\": false\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "167 … Clés reste cochée",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/tasks/{{subKeys}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('done', () => pm.expect(b.done).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "168 Clés : décochée, avec une échéance",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subKeys}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"done\": false,\n  \"due_date\": \"2026-11-20\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "169 Camion (tâche normale) : une échéance",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subB}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"due_date\": \"2026-11-21\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "170 Planifié : la sous-tâche donne le titre de son parent",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/tasks/due",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "const keys = b.find(t => t.id === v('subKeys'));",
+              "pm.test('parent_id et parent_title', () => { pm.expect(keys.parent_id).to.eql(v('subParent')); pm.expect(keys.parent_title).to.eql('Emballer'); });",
+              "pm.test('null pour une tâche normale', () => pm.expect(b.find(t => t.id === v('subB')).parent_title).to.eql(null));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "171 Synchro : les parents avant leurs sous-tâches",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/sync",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "const ids = b.tasks.map(t => t.id);",
+              "pm.test('Emballer avant Clés', () => pm.expect(ids.indexOf(v('subParent'))).to.be.below(ids.indexOf(v('subKeys'))));",
+              "pm.test('parent_id envoyé', () => pm.expect(b.tasks.find(t => t.id === v('subKeys')).parent_id).to.eql(v('subParent')));",
+              "pm.collectionVariables.set('cursorSub', b.cursor);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "172 Sous-tâche « Scotch » (pas cochée)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG2}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Scotch\",\n  \"parent_id\": \"{{subParent}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('subTape', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "173 Cocher Emballer (Clés et Scotch avec)",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subParent}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"done\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "174 Décocher Scotch (le parent reste fait)",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/tasks/{{subTape}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"done\": false\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "175 Vider les faites : le parent part avec toutes ses sous-tâches",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/lists/{{subList}}/done-tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('3 supprimées (Emballer, Clés, Scotch)', () => pm.expect(b.deleted).to.eql(3));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "176 … Scotch n'existe plus",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/tasks/{{subTape}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "177 Sous-tâche « Étiquettes » de Ranger",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{subG1}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Étiquettes\",\n  \"parent_id\": \"{{subOther}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('subLabel', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "178 Supprimer Ranger",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/tasks/{{subOther}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "179 … sa sous-tâche est supprimée",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/tasks/{{subLabel}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "180 Synchro : chaque suppression est notée",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/sync?since={{cursorSub}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "const gone = b.deleted.filter(d => d.type === 'task').map(d => d.id);",
+              "pm.test('parents et sous-tâches', () => pm.expect(gone).to.include.members(",
+              "    [v('subParent'), v('subKeys'), v('subTape'), v('subOther'), v('subLabel')]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "181 Supprimer la liste « Déménagement »",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/lists/{{subList}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "182 Admin supprime le compte A",
       "request": {
         "method": "DELETE",
         "url": "{{baseUrl}}/admin/users/{{tokenId}}",
@@ -4377,7 +5599,7 @@
       ]
     },
     {
-      "name": "144 Admin supprime le compte B",
+      "name": "183 Admin supprime le compte B",
       "request": {
         "method": "DELETE",
         "url": "{{baseUrl}}/admin/users/{{tokenBId}}",
@@ -4401,7 +5623,7 @@
       ]
     },
     {
-      "name": "145 La session de B ne marche plus",
+      "name": "184 La session de B ne marche plus",
       "request": {
         "method": "GET",
         "url": "{{baseUrl}}/lists",

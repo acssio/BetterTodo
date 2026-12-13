@@ -1,6 +1,10 @@
 package io.github.acssio.bettertodo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -73,98 +78,115 @@ private const val NOTES_SAVE_DELAY_MS = 800L
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TaskSheet(model: TaskStore, task: Task, onClose: () -> Unit) {
-    val current by rememberUpdatedState(task) // La tâche à jour, pour les enregistrements différés
-    var title by rememberSaveable(task.id) { mutableStateOf(task.title) }
-    var notes by rememberSaveable(task.id) { mutableStateOf(task.notes) }
     var confirmingDelete by rememberSaveable { mutableStateOf(false) }
-    // Notes : relancé à chaque frappe, donc n'enregistre que 0,8 s après la dernière
-    LaunchedEffect(notes) {
-        delay(NOTES_SAVE_DELAY_MS)
-        model.setNotes(current, notes)
-    }
-
-    // Fermeture (ou rotation) : enregistre ce qui est en cours de frappe
-    DisposableEffect(Unit) {
-        onDispose {
-            model.setTitle(current, title)
-            model.setNotes(current, notes)
-        }
-    }
 
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Palette.surface,
     ) {
-        // Lu ICI, dans le panneau : ModalBottomSheet est une fenêtre à part, avec son propre focus.
-        // Lu au-dessus, clearFocus() agissait sur la fenêtre de la liste et le titre gardait le focus (bug testé).
-        val focusManager = LocalFocusManager.current
+        // key : un état à part pour chaque tâche ouverte. Le panneau peut passer d'une tâche à une autre sans se fermer
+        // (sous-tâche ↔ parent, 9-4) : sans key, l'enregistrement à la fermeture gardait le titre de la première tâche
+        // et l'écrivait sur la suivante (bug testé : le parent renommé comme sa sous-tâche).
+        key(task.id) {
+            val current by rememberUpdatedState(task) // La tâche à jour, pour les enregistrements différés
+            var title by rememberSaveable { mutableStateOf(task.title) }
+            var notes by rememberSaveable { mutableStateOf(task.notes) }
+            // Notes : relancé à chaque frappe, donc n'enregistre que 0,8 s après la dernière
+            LaunchedEffect(notes) {
+                delay(NOTES_SAVE_DELAY_MS)
+                model.setNotes(current, notes)
+            }
 
-        /** ↵ dans le titre : enregistre et quitte le champ (le clavier se ferme). */
-        fun submitTitle() {
-            if (title.isBlank()) title = current.title // Titre vide refusé : on remet l'ancien
-            model.setTitle(current, title)
-            focusManager.clearFocus()
-        }
-
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .imePadding() // Remonte au-dessus du clavier
-                .verticalScroll(rememberScrollState())
-                .padding(start = 12.dp, end = 20.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // --- Case + titre + fermer ---
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CheckCircle(task.done, onToggle = { model.toggleDone(task) })
-                OutlinedTextField(
-                    value = title,
-                    // Sur plusieurs lignes (titres longs), donc ↵ insère un retour à la ligne au lieu de « OK » :
-                    // on le retire et on valide (submitTitle)
-                    onValueChange = { value ->
-                        if (value.contains('\n')) {
-                            title = value.replace("\n", "")
-                            submitTitle()
-                        } else {
-                            title = value
-                        }
-                    },
-                    textStyle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submitTitle() }),
-                    modifier = Modifier.weight(1f).onFocusChanged { state ->
-                        if (!state.isFocused) {
-                            if (title.isBlank()) title = current.title // Titre vide refusé : on remet l'ancien
-                            model.setTitle(current, title)
-                        }
-                    },
-                )
-                IconButton(onClick = onClose) {
-                    Icon(painterResource(R.drawable.lucide_ic_x), contentDescription = "Fermer", modifier = Modifier.size(20.dp))
+            // Fermeture (ou rotation, ou autre tâche ouverte) : enregistre ce qui est en cours de frappe
+            DisposableEffect(Unit) {
+                onDispose {
+                    model.setTitle(current, title)
+                    model.setNotes(current, notes)
                 }
             }
 
-            Field("Échéance") { DueDateChips(task.dueDate, onChange = { model.setDueDate(task, it) }) }
-            Field("Heure") { DueTimeField(task, onChange = { model.setDueTime(task, it) }) }
-            Field("Groupe") { GroupPicker(model, task) }
-            Field("Urgence") { UrgencyChips(model, task) }
-            Field("Tags") { TagsEditor(model, task) }
+            // Lu ICI, dans le panneau : ModalBottomSheet est une fenêtre à part, avec son propre focus.
+            // Lu au-dessus, clearFocus() agissait sur la fenêtre de la liste et le titre gardait le focus (bug testé).
+            val focusManager = LocalFocusManager.current
 
-            Field("Notes") {
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    placeholder = { Text("Ajouter une note…") },
-                    minLines = 3,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            /** ↵ dans le titre : enregistre et quitte le champ (le clavier se ferme). */
+            fun submitTitle() {
+                if (title.isBlank()) title = current.title // Titre vide refusé : on remet l'ancien
+                model.setTitle(current, title)
+                focusManager.clearFocus()
             }
 
-            TextButton(onClick = { confirmingDelete = true }) {
-                Icon(painterResource(R.drawable.lucide_ic_trash_2), contentDescription = null, tint = Palette.danger, modifier = Modifier.size(16.dp))
-                Text("  Supprimer la tâche", color = Palette.danger)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .imePadding() // Remonte au-dessus du clavier
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 12.dp, end = 20.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // --- Case + titre + fermer ---
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CheckCircle(task.done, onToggle = { model.toggleDone(task) })
+                    OutlinedTextField(
+                        value = title,
+                        // Sur plusieurs lignes (titres longs), donc ↵ insère un retour à la ligne au lieu de « OK » :
+                        // on le retire et on valide (submitTitle)
+                        onValueChange = { value ->
+                            if (value.contains('\n')) {
+                                title = value.replace("\n", "")
+                                submitTitle()
+                            } else {
+                                title = value
+                            }
+                        },
+                        textStyle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submitTitle() }),
+                        modifier = Modifier.weight(1f).onFocusChanged { state ->
+                            if (!state.isFocused) {
+                                if (title.isBlank()) title = current.title // Titre vide refusé : on remet l'ancien
+                                model.setTitle(current, title)
+                            }
+                        },
+                    )
+                    IconButton(onClick = onClose) {
+                        Icon(painterResource(R.drawable.lucide_ic_x), contentDescription = "Fermer", modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                Field("Échéance") { DueDateChips(task.dueDate, onChange = { model.setDueDate(task, it) }) }
+                Field("Heure") { DueTimeField(task, onChange = { model.setDueTime(task, it) }) }
+                // Une sous-tâche reste dans le groupe de son parent : à la place du groupe, son parent (9-4)
+                if (task.parentId != null) {
+                    Field("Sous-tâche de") { ParentRow(model, task) }
+                } else {
+                    Field("Groupe") { GroupPicker(model, task) }
+                }
+                Field("Urgence") { UrgencyChips(model, task) }
+                Field("Tags") { TagsEditor(model, task) }
+                // Sous-tâches d'une tâche normale, seulement depuis sa liste (on n'y connaît pas tout depuis Aujourd'hui)
+                if (task.parentId == null && model.knowsSubtasks) {
+                    val children = model.subtasksOf(task.id)
+                    val count = if (children.isEmpty()) "" else "  ${children.count { it.done }}/${children.size}"
+                    Field("Sous-tâches$count") { SubtasksEditor(model, task, children) }
+                }
+
+                Field("Notes") {
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        placeholder = { Text("Ajouter une note…") },
+                        minLines = 3,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                TextButton(onClick = { confirmingDelete = true }) {
+                    Icon(painterResource(R.drawable.lucide_ic_trash_2), contentDescription = null, tint = Palette.danger, modifier = Modifier.size(16.dp))
+                    Text("  Supprimer la tâche", color = Palette.danger)
+                }
             }
         }
     }
@@ -173,7 +195,7 @@ fun TaskSheet(model: TaskStore, task: Task, onClose: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
             title = { Text("Supprimer la tâche ?") },
-            text = { Text("« ${task.title} » sera supprimée définitivement.") },
+            text = { Text(deleteMessage(task.title, model.subtasksOf(task.id).size)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmingDelete = false
@@ -183,6 +205,79 @@ fun TaskSheet(model: TaskStore, task: Task, onClose: () -> Unit) {
             dismissButton = {
                 TextButton(onClick = { confirmingDelete = false }) { Text("Annuler") }
             },
+        )
+    }
+}
+
+/** Texte de la confirmation de suppression, avec les sous-tâches qui partent avec la tâche. */
+internal fun deleteMessage(title: String, subtasks: Int): String = when (subtasks) {
+    0 -> "« $title » sera supprimée définitivement."
+    1 -> "« $title » et sa sous-tâche seront supprimées définitivement."
+    else -> "« $title » et ses $subtasks sous-tâches seront supprimées définitivement."
+}
+
+/** Sous-tâche : le titre de sa tâche parente (toucher l'ouvre, si on la connaît) et « Retirer du parent ». */
+@Composable
+private fun ParentRow(model: TaskStore, task: Task) {
+    val parentTitle = model.parentTitleOf(task) ?: ""
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            parentTitle,
+            fontSize = 15.sp,
+            color = if (model.knowsSubtasks) Palette.accent else Palette.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .then(if (model.knowsSubtasks) Modifier.clickable { model.openParent(task) } else Modifier)
+                .padding(vertical = 8.dp),
+        )
+        TextButton(onClick = { model.detachFromParent(task) }) {
+            Icon(painterResource(R.drawable.lucide_ic_list_indent_decrease), contentDescription = null, modifier = Modifier.size(16.dp))
+            Text("  Retirer du parent")
+        }
+    }
+}
+
+/**
+ * Les sous-tâches (case + titre, toucher le titre ouvre la sous-tâche) et un champ pour en ajouter :
+ * ↵ crée la sous-tâche et le champ reste ouvert pour enchaîner (comme le site).
+ */
+@Composable
+private fun SubtasksEditor(model: TaskStore, task: Task, children: List<Task>) {
+    var input by rememberSaveable(task.id) { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        children.forEach { child ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.offset(x = (-12).dp)) { CheckCircle(child.done, onToggle = { model.toggleDone(child) }) }
+                Text(
+                    child.title,
+                    fontSize = 15.sp,
+                    color = if (child.done) Palette.done else Palette.text,
+                    textDecoration = if (child.done) TextDecoration.LineThrough else null,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .offset(x = (-12).dp)
+                        .clickable { model.openTask(child) }
+                        .padding(vertical = 10.dp),
+                )
+            }
+        }
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            placeholder = { Text("Ajouter une sous-tâche") },
+            singleLine = true,
+            leadingIcon = { Icon(painterResource(R.drawable.lucide_ic_plus), contentDescription = null, modifier = Modifier.size(16.dp)) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                model.createSubtask(task, input)
+                input = "" // Le champ garde le focus : on enchaîne
+            }),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

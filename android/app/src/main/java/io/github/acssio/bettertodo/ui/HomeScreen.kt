@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.acssio.bettertodo.api.DueCounts
+import io.github.acssio.bettertodo.data.CollapsedStore
 import io.github.acssio.bettertodo.data.QuickTaskMemory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -122,6 +123,7 @@ class HomeViewModel(
     private val api: TodoApi,
     private val quickTaskMemory: QuickTaskMemory,
     private val sync: SyncEngine? = null, // null sans serveur
+    private val collapsedStore: CollapsedStore? = null, // Sous-tâches repliées (9-6)
 ) : ViewModel() {
     var page by mutableStateOf<HomePage>(HomePage.Home)
         private set
@@ -314,7 +316,12 @@ class HomeViewModel(
 
     /** Toucher une liste : un nouveau BoardModel, donc la liste est toujours rechargée. */
     fun openList(list: TodoList) {
-        val board = BoardModel(api, list, viewModelScope, onUnauthorized = { sessionExpired = true }, onDeleted = { closeList() })
+        val board = BoardModel(
+            api, list, viewModelScope,
+            onUnauthorized = { sessionExpired = true },
+            onDeleted = { closeList() },
+            collapsedStore = collapsedStore,
+        )
         page = HomePage.OpenList(board)
         syncFirst(board)
     }
@@ -429,7 +436,7 @@ fun HomeScreen(
     onUserChanged: (User) -> Unit,
 ) {
     val context = LocalContext.current
-    val model: HomeViewModel = viewModel(key = sessionKey) { HomeViewModel(api, QuickTaskMemory(context), sync) }
+    val model: HomeViewModel = viewModel(key = sessionKey) { HomeViewModel(api, QuickTaskMemory(context), sync, CollapsedStore(context)) }
     val snackbar = remember { SnackbarHostState() }
 
     // Une synchronisation (ou un bouton de notification) a changé la base : l'accueil et l'écran ouvert se rechargent

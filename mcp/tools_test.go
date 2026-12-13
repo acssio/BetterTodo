@@ -66,3 +66,28 @@ func TestFindFolder(t *testing.T) {
 		t.Error("sans groupe de listes, il doit y avoir une erreur")
 	}
 }
+
+func TestNestTasks(t *testing.T) {
+	parent, done := "p1", "p2"
+	tasks := []apiTask{ // Dans l'ordre de l'API : tâches normales et sous-tâches mêlées
+		{ID: "c1", Title: "Cartons", ParentID: &parent},
+		{ID: "p1", Title: "Emballer"},
+		{ID: "c2", Title: "Camion", ParentID: &parent, Done: true},
+		{ID: "p2", Title: "Fait", Done: true},
+		{ID: "c3", Title: "Sous fait", ParentID: &done},
+		{ID: "c4", Title: "Scotch", ParentID: &parent},
+	}
+
+	out := nestTasks(tasks, false, nil)
+	if len(out) != 1 || out[0].ID != "p1" {
+		t.Fatalf("sans les faites : seulement Emballer, obtenu %+v", out)
+	}
+	if len(out[0].Subtasks) != 2 || out[0].Subtasks[0].ID != "c1" || out[0].Subtasks[1].ID != "c4" {
+		t.Errorf("sous-tâches à faire dans l'ordre : Cartons, Scotch, obtenu %+v", out[0].Subtasks)
+	}
+
+	all := nestTasks(tasks, true, nil)
+	if len(all) != 2 || len(all[0].Subtasks) != 3 || len(all[1].Subtasks) != 1 {
+		t.Errorf("avec les faites : 2 tâches, 3 + 1 sous-tâches, obtenu %+v", all)
+	}
+}

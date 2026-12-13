@@ -356,9 +356,14 @@ func (h *ListHandler) ClearDone(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var deleted int64
 	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
-		// Chaque tâche supprimée est notée, pour les autres appareils (8-4)
+		// Chaque tâche supprimée est notée, pour les autres appareils (8-4).
+		// Les sous-tâches d'une tâche faite partent avec elle, même pas cochées (9-1).
 		rows, err := tx.Query(ctx,
-			`DELETE FROM tasks WHERE done AND group_id IN (SELECT id FROM task_groups WHERE list_id = $1) RETURNING id`, id)
+			`DELETE FROM tasks
+			 WHERE group_id IN (SELECT id FROM task_groups WHERE list_id = $1)
+			   AND (done OR parent_id IN (SELECT t.id FROM tasks t JOIN task_groups g ON g.id = t.group_id
+			                              WHERE g.list_id = $1 AND t.done))
+			 RETURNING id`, id)
 		if err != nil {
 			return err
 		}
