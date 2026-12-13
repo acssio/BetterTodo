@@ -71,10 +71,18 @@ fun TaskItem(
     progress: Pair<Int, Int>? = null,
     parentTitle: String? = null,
     dropInto: Boolean = false,
+    collapsed: Boolean? = null,
+    onToggleSubtasks: (() -> Unit)? = null,
+    inFamily: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(10.dp)
-    val background = if (selected || dropInto) Palette.accentLight else Palette.surface
+    val highlighted = selected || dropInto
+    val background = when {
+        highlighted -> Palette.accentLight
+        inFamily -> Color.Transparent // Le fond est celui de la carte commune (TaskFamily)
+        else -> Palette.surface
+    }
     val taps = Modifier.combinedClickable(
         onClickLabel = "Ouvrir la tâche",
         onLongClickLabel = "Sélectionner",
@@ -87,7 +95,7 @@ fun TaskItem(
             }
         },
     )
-    val frame = if (card) {
+    val frame = if (card && !inFamily) {
         Modifier
             .clip(shape)
             .background(background)
@@ -101,10 +109,10 @@ fun TaskItem(
             .padding(end = 16.dp, top = 2.dp, bottom = 2.dp)
     }
 
-    // Sous-tâche : en retrait, comme le site. Vue colonnes : la carte est décalée ;
-    // vue sections : la ligne garde toute la largeur (son fond aussi), c'est la case qui est décalée.
-    val outer = if (subtask && card) Modifier.padding(start = 20.dp) else Modifier
-    val inner = if (subtask && !card) Modifier.padding(start = 28.dp) else Modifier
+    // Sous-tâche : en retrait, comme le site. Vue colonnes hors carte commune : la carte est décalée ;
+    // ailleurs la ligne garde toute la largeur (son fond aussi), c'est la case qui est décalée.
+    val outer = if (subtask && card && !inFamily) Modifier.padding(start = 20.dp) else Modifier
+    val inner = if (subtask && (!card || inFamily)) Modifier.padding(start = 28.dp) else Modifier
     Row(modifier.then(outer).fillMaxWidth().then(frame).then(inner), verticalAlignment = Alignment.Top) {
         CheckCircle(task.done, onToggleDone)
         Column(Modifier.weight(1f).padding(top = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -126,7 +134,7 @@ fun TaskItem(
             if (origin != null || progress != null || task.tags.isNotEmpty() || task.dueDate != null || urgency != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     origin?.let { ListOrigin(it, parentTitle) }
-                    progress?.let { SubtaskProgress(it.first, it.second) }
+                    progress?.let { SubtaskProgress(it.first, it.second, collapsed, onToggleSubtasks) }
                     task.tags.forEach { tag -> TagChip(tag) }
                     task.dueDate?.let { DueDate(it, task.dueTime, task.done) }
                     urgency?.let { UrgencyPill(it) }
@@ -172,13 +180,31 @@ private fun ListOrigin(list: ListRef, parentTitle: String?) {
 
 /** Compteur de sous-tâches « 1/3 » (icône ListChecks), en vert quand tout est fait (comme le site). */
 @Composable
-fun SubtaskProgress(done: Int, total: Int) {
+fun SubtaskProgress(done: Int, total: Int, collapsed: Boolean? = null, onToggle: (() -> Unit)? = null) {
     val color = if (done == total) Palette.success else Palette.muted
+    val counted = "$done sur $total sous-tâches faites"
+    // Avec onToggle : une flèche, et toucher le compteur replie / déplie les sous-tâches (9-6)
+    val toggle = if (onToggle != null && collapsed != null) {
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClickLabel = if (collapsed) "Afficher les sous-tâches" else "Replier les sous-tâches", onClick = onToggle)
+            .padding(end = 6.dp, top = 2.dp, bottom = 2.dp)
+    } else {
+        Modifier
+    }
     Row(
-        Modifier.semantics { contentDescription = "$done sur $total sous-tâches faites" },
+        toggle.semantics { contentDescription = counted },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (onToggle != null && collapsed != null) {
+            Icon(
+                painterResource(if (collapsed) R.drawable.lucide_ic_chevron_right else R.drawable.lucide_ic_chevron_down),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(14.dp),
+            )
+        }
         Icon(painterResource(R.drawable.lucide_ic_list_checks), contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
         Text("$done/$total", fontSize = 12.sp, color = color)
     }

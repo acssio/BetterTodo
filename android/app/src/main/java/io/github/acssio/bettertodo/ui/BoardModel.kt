@@ -11,6 +11,7 @@ import io.github.acssio.bettertodo.api.BoardGroup
 import io.github.acssio.bettertodo.api.Task
 import io.github.acssio.bettertodo.api.TaskChanges
 import io.github.acssio.bettertodo.api.TodoList
+import io.github.acssio.bettertodo.data.CollapsedStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -26,6 +27,7 @@ class BoardModel(
     scope: CoroutineScope,
     onUnauthorized: () -> Unit,
     private val onDeleted: () -> Unit = {}, // Liste supprimée : retour à l'accueil
+    private val collapsedStore: CollapsedStore? = null, // Sous-tâches repliées, retenues par téléphone (null dans les tests)
 ) : TaskStore(api, scope, onUnauthorized) {
 
     var board by mutableStateOf<Board?>(null)
@@ -43,8 +45,38 @@ class BoardModel(
     override val hidesDoneTasks: Boolean
         get() = !currentList.showDone
 
+    /** Tâches dont les sous-tâches sont repliées (cachées), 9-6. */
+    var collapsedIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     init {
         load()
+        scope.launch { collapsedIds = collapsedStore?.read() ?: emptySet() }
+    }
+
+    /** Flèche du compteur « 1/3 » : replie ou rouvre les sous-tâches de cette tâche. */
+    fun toggleSubtasks(taskId: String) {
+        saveCollapsed(if (taskId in collapsedIds) collapsedIds - taskId else collapsedIds + taskId)
+    }
+
+    /** Rouvre une tâche repliée : on vient d'y ajouter une sous-tâche, on la montre. */
+    private fun expandSubtasks(taskId: String?) {
+        if (taskId != null && taskId in collapsedIds) saveCollapsed(collapsedIds - taskId)
+    }
+
+    private fun saveCollapsed(ids: Set<String>) {
+        collapsedIds = ids
+        scope.launch { collapsedStore?.save(ids) }
+    }
+
+    /** Les sous-tâches à dessiner sous une tâche : aucune si elle est repliée. */
+    fun shownSubtasks(group: BoardGroup, parentId: String): List<Task> {
+        return if (parentId in collapsedIds) emptyList() else visibleSubtasks(group, parentId)
+    }
+
+    /** La flèche du compteur : null s'il n'y a aucune sous-tâche à montrer (seulement des faites masquées), sinon repliée ou non. */
+    fun collapsedState(group: BoardGroup, parentId: String): Boolean? {
+        return if (visibleSubtasks(group, parentId).isEmpty()) null else parentId in collapsedIds
     }
 
     override suspend fun loadData() {
@@ -64,7 +96,7 @@ class BoardModel(
     /** L'ordre de l'écran : chaque tâche suivie de ses sous-tâches affichées. */
     override val visibleTaskIds: List<String>
         get() = board?.groups?.flatMap { group ->
-            visibleTasks(group).flatMap { task -> listOf(task.id) + visibleSubtasks(group, task.id).map { it.id } }
+            visibleTasks(group).flatMap { task -> listOf(task.id) + shownSubtasks(group, task.id).map { it.id } }
         } ?: emptyList()
 
     override fun listIdOf(task: Task): String = list.id
@@ -101,7 +133,7 @@ class BoardModel(
     /** Pour chaque tâche affichée, les ids de ses sous-tâches affichées dans l'ordre (cible d'un glisser). */
     fun visibleChildren(): Map<String, List<String>> {
         return board?.groups?.flatMap { group ->
-            visibleTasks(group).map { task -> task.id to visibleSubtasks(group, task.id).map { it.id } }
+            visibleTasks(group).map { task -> task.id to shownSubtasks(group, task.id).map { it.id } }
         }?.toMap() ?: emptyMap()
     }
 
@@ -125,6 +157,7 @@ class BoardModel(
     override fun createSubtask(parent: Task, title: String) {
         val clean = title.trim()
         if (clean.isEmpty()) return
+        expandSubtasks(parent.id)
         scope.launch {
             try {
                 applyLocal(api.createTask(parent.groupId, clean, parentId = parent.id))
@@ -172,6 +205,7 @@ class BoardModel(
             return // Déposée à sa place : rien à envoyer
         }
         board = after
+        expandSubtasks(parentId) // Déposées dans une tâche repliée : on la rouvre pour les voir
         scope.launch {
             try {
                 movedIds.zip(positions).forEach { (id, position) ->

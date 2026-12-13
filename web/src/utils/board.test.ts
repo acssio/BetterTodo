@@ -208,6 +208,7 @@ describe('sous-tâches : lecture', () => {
 
     it('displayOrder : chaque tâche suivie de ses sous-tâches', () => {
         expect(displayOrder(makeSubBoard(), true)).toEqual(['a', 'a1', 'a2', 'b', 'c', 'd', 'd1'])
+        expect(displayOrder(makeSubBoard(), true, ['a'])).toEqual(['a', 'b', 'c', 'd', 'd1']) // a repliée
     })
 
     it('displayOrder sans les faites : ni a2, ni d et sa sous-tâche', () => {

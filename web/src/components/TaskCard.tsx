@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Calendar, Check, ListChecks, PanelRightOpen, StickyNote } from 'lucide-react'
+import { Calendar, Check, ChevronDown, ChevronRight, ListChecks, PanelRightOpen, StickyNote } from 'lucide-react'
 import type { Task, UrgencyLevel } from '../api/types'
 import { formatDueDate, isDueOrLate } from '../utils/dates'
 import { caretOffsetAt } from '../utils/caret'
@@ -32,6 +32,8 @@ interface TaskCardProps {
     subtask?: boolean                         // Sous-tâche : en retrait sous son parent
     progress?: { done: number, total: number } // Tâche avec des sous-tâches : compteur « 1/3 »
     dropInto?: boolean                        // Glisser en cours : les tâches glissées iront dans ses sous-tâches
+    collapsed?: boolean                       // Ses sous-tâches sont repliées (cachées)
+    onToggleSubtasks?: (task: Task) => void   // Flèche du compteur : replier / déplier (absent = pas de flèche)
 }
 
 class TaskCardState {
@@ -193,6 +195,7 @@ export class TaskCard extends React.Component<TaskCardProps, TaskCardState> {
                 ref={this.rootRef}
                 data-task-id={task.id}
                 data-parent-id={task.parent_id ?? undefined} // Sous-tâche : ignorée pour calculer où déposer (computeDropIndex)
+                data-collapsed={this.props.collapsed ? '' : undefined} // Sous-tâches repliées : dépôt « dedans » à leur fin
                 role="button"
                 tabIndex={0}
                 draggable={!editing && !this.props.tapToOpen}
@@ -224,7 +227,14 @@ export class TaskCard extends React.Component<TaskCardProps, TaskCardState> {
                         {task.notes !== '' && (
                             <span className="card-note" title={task.notes}><StickyNote size={12} /></span>
                         )}
-                        {progress && progress.total > 0 && <SubtaskProgress done={progress.done} total={progress.total} />}
+                        {progress && progress.total > 0 && (
+                            <SubtaskProgress
+                                done={progress.done}
+                                total={progress.total}
+                                collapsed={this.props.collapsed}
+                                onToggle={this.props.onToggleSubtasks && (() => this.props.onToggleSubtasks?.(task))}
+                            />
+                        )}
                     </div>
                 )}
 
@@ -238,15 +248,49 @@ export class TaskCard extends React.Component<TaskCardProps, TaskCardState> {
     }
 }
 
-/** Compteur des sous-tâches faites (« 1/3 »), vert quand tout est fait. */
-export class SubtaskProgress extends React.Component<{ done: number, total: number }> {
+interface SubtaskProgressProps {
+    done: number
+    total: number
+    collapsed?: boolean    // Sous-tâches repliées : flèche vers la droite
+    onToggle?: () => void  // Présent : le compteur devient un bouton avec une flèche, qui replie / déplie (9-6)
+}
+
+/** Compteur des sous-tâches faites (« 1/3 »), vert quand tout est fait. Avec onToggle : flèche pour replier / déplier. */
+export class SubtaskProgress extends React.Component<SubtaskProgressProps> {
+    onClick = (event: React.MouseEvent<HTMLButtonElement>): void => {
+        event.stopPropagation() // Ne pas modifier le titre ni ouvrir l'overlay
+        this.props.onToggle?.()
+    }
+
+    /** Le bouton ne doit pas commencer un glisser de la tâche (souris) */
+    onPointerDown = (event: React.PointerEvent<HTMLButtonElement>): void => {
+        if (event.pointerType === 'mouse') event.stopPropagation()
+    }
+
     render(): React.ReactNode {
-        const { done, total } = this.props
+        const { done, total, collapsed, onToggle } = this.props
+        const classes = done === total ? 'card-subtasks complete' : 'card-subtasks'
+        const counted = `${done} sous-tâche${done > 1 ? 's' : ''} faite${done > 1 ? 's' : ''} sur ${total}`
+        if (!onToggle) {
+            return (
+                <span className={classes} title={counted}>
+                    <ListChecks size={12} />
+                    {done}/{total}
+                </span>
+            )
+        }
         return (
-            <span className={done === total ? 'card-subtasks complete' : 'card-subtasks'} title={`${done} sous-tâche${done > 1 ? 's' : ''} faite${done > 1 ? 's' : ''} sur ${total}`}>
+            <button
+                className={classes + ' toggle'}
+                onClick={this.onClick}
+                onPointerDown={this.onPointerDown}
+                aria-expanded={!collapsed}
+                title={(collapsed ? 'Afficher les sous-tâches' : 'Replier les sous-tâches') + ` (${counted})`}
+            >
+                {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                 <ListChecks size={12} />
                 {done}/{total}
-            </span>
+            </button>
         )
     }
 }

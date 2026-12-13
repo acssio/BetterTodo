@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AUTO_SCROLL, autoScrollSpeed, dropPlace, sideEdge, type DropItem } from './dragDrop'
+import { AT_END, AUTO_SCROLL, autoScrollSpeed, dropPlace, sideEdge, type DropItem } from './dragDrop'
 
 describe('autoScrollSpeed', () => {
     // Zone de 100 à 700 px
@@ -75,5 +75,21 @@ describe('dropPlace (sous-tâches, 9-3)', () => {
         expect(dropPlace(items, 30, false)).toEqual({ index: 1, parentId: null }) // Bas de a : après a
         expect(dropPlace(items, 60, false)).toEqual({ index: 1, parentId: null }) // Sur une sous-tâche : avant b
         expect(dropPlace(items, 150, false)).toEqual({ index: 2, parentId: null })
+    })
+})
+
+describe('dropPlace et tâche repliée (9-6)', () => {
+    // a (0-40) repliée : ses sous-tâches ne sont pas à l'écran ; b (40-80)
+    const items: DropItem[] = [
+        { id: 'a', parentId: null, top: 0, height: 40, collapsed: true },
+        { id: 'b', parentId: null, top: 40, height: 40 },
+    ]
+
+    it('le milieu dépose à la fin de ses sous-tâches cachées', () => {
+        expect(dropPlace(items, 20, true)).toEqual({ index: AT_END, parentId: 'a' })
+    })
+
+    it('le quart du bas dépose après elle (ses sous-tâches ne la suivent pas à l\'écran)', () => {
+        expect(dropPlace(items, 38, true)).toEqual({ index: 1, parentId: null })
     })
 })

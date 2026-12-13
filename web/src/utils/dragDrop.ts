@@ -29,12 +29,16 @@ export interface DragState {
 /** Part de la hauteur d'une tâche, en haut et en bas, qui place ENTRE deux tâches. Le reste (le milieu) place dedans. */
 export const NEST_BAND = 0.25
 
+/** Index « à la fin » : dépôt dans une tâche repliée, dont les sous-tâches ne sont pas à l'écran (9-6). */
+export const AT_END = Number.MAX_SAFE_INTEGER
+
 /** Une tâche affichée dans un groupe (sans les tâches glissées) : sa place à l'écran. */
 export interface DropItem {
     id: string
     parentId: string | null // null = tâche normale
     top: number
     height: number
+    collapsed?: boolean     // Tâche dont les sous-tâches sont repliées (cachées) : dedans = à leur fin
 }
 
 /**
@@ -65,7 +69,7 @@ export function dropPlace(items: DropItem[], y: number, canNest: boolean): { ind
                 if (y < item.top + band) return { index, parentId: null }
                 if (y < bottom - band) {
                     const children = items.filter(other => other.parentId === item.id).length
-                    return { index: children, parentId: item.id }
+                    return { index: item.collapsed ? AT_END : children, parentId: item.id }
                 }
                 if (y < bottom && items[i + 1]?.parentId === item.id) return { index: 0, parentId: item.id }
             }
@@ -90,7 +94,13 @@ export function computeDropPlace(
         .filter(item => !dragIds.includes(item.dataset.taskId ?? '') && !dragIds.includes(item.dataset.parentId ?? ''))
         .map(item => {
             const rect = item.getBoundingClientRect()
-            return { id: item.dataset.taskId ?? '', parentId: item.dataset.parentId ?? null, top: rect.top, height: rect.height }
+            return {
+                id: item.dataset.taskId ?? '',
+                parentId: item.dataset.parentId ?? null,
+                top: rect.top,
+                height: rect.height,
+                collapsed: item.dataset.collapsed !== undefined,
+            }
         })
     return dropPlace(items, y, canNest)
 }

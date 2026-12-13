@@ -183,6 +183,15 @@ class DragDropTest {
         assertEquals(0, target.visibleIndex)
     }
 
+    @Test
+    fun tacheRepliee() {
+        // p repliée (9-6) : ses sous-tâches ne sont pas à l'écran
+        val folded = nested.filter { it.kind != DropKind.SUBTASK }
+        fun drop(y: Float) = DragDrop.computeDrop(folded, 50f, y, tops, setOf("x"), mapOf("p" to emptyList()), true, 20f, setOf("p"))!!
+        assertEquals("p" to DragDrop.AT_END, drop(40f).let { it.parentId to it.visibleIndex }) // Milieu : à la fin de ses sous-tâches cachées
+        assertEquals(null to 1, drop(58f).let { it.parentId to it.visibleIndex })              // Bas : après elle
+    }
+
     // --- Défilement et bords -----------------------------------------------
 
     @Test

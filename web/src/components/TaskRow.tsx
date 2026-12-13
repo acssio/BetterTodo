@@ -36,6 +36,8 @@ interface TaskRowProps {
     onTouchDragEnd?: (drop: boolean) => void
     subtask?: boolean                         // Sous-tâche : en retrait sous son parent
     progress?: { done: number, total: number } // Tâche avec des sous-tâches : compteur « 1/3 »
+    collapsed?: boolean                       // Ses sous-tâches sont repliées (cachées)
+    onToggleSubtasks?: (task: Task) => void   // Flèche du compteur : replier / déplier (absent = pas de flèche)
     dropInto?: boolean                        // Glisser en cours : les tâches glissées iront dans ses sous-tâches
 }
 
@@ -203,6 +205,7 @@ export class TaskRow extends React.Component<TaskRowProps, TaskRowState> {
                 ref={this.rootRef}
                 data-task-id={task.id}
                 data-parent-id={task.parent_id ?? undefined} // Sous-tâche : ignorée pour calculer où déposer (computeDropIndex)
+                data-collapsed={this.props.collapsed ? '' : undefined} // Sous-tâches repliées : dépôt « dedans » à leur fin
                 role="button"
                 tabIndex={0}
                 draggable={(this.props.canDrag ?? true) && !editing && !this.props.tapToOpen}
@@ -225,7 +228,12 @@ export class TaskRow extends React.Component<TaskRowProps, TaskRowState> {
                     : <span className="row-title" ref={this.titleRef}>{task.title}</span>}
                 {task.notes !== '' && <span className="card-note" title={task.notes}><StickyNote size={12} /></span>}
                 {this.props.progress && this.props.progress.total > 0 && (
-                    <SubtaskProgress done={this.props.progress.done} total={this.props.progress.total} />
+                    <SubtaskProgress
+                        done={this.props.progress.done}
+                        total={this.props.progress.total}
+                        collapsed={this.props.collapsed}
+                        onToggle={this.props.onToggleSubtasks && (() => this.props.onToggleSubtasks?.(task))}
+                    />
                 )}
                 {this.props.listBadge && this.renderListBadge(this.props.listBadge)}
                 <span className="row-spacer" />

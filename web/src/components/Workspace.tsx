@@ -11,6 +11,7 @@ import {
     setParent, subtasksOf,
 } from '../utils/board'
 import { todayIso } from '../utils/dates'
+import { readCollapsed, toggleCollapsed, writeCollapsed } from '../utils/collapsed'
 import { AUTO_SCROLL, autoScrollSpeed, computeDropPlace, sideEdge, type DragState, type DropTarget } from '../utils/dragDrop'
 import { detectMobileLayout } from '../utils/mobileLayout'
 import { selectRange } from '../utils/selection'
@@ -111,6 +112,7 @@ class WorkspaceState {
     taskMenu: TaskMenu | null = null       // Menu du clic droit ouvert sur une tâche
     editingList: OpenPopover | null = null // Overlay « Modifier une liste »
     drag: DragState | null = null          // Glisser-déposer d'une tâche en cours
+    collapsedIds: string[] = readCollapsed() // Tâches aux sous-tâches repliées (par appareil, utils/collapsed.ts)
     listDrag: string | null = null         // Liste glissée depuis la barre latérale
     dropPane: number | null = null         // Moitié survolée pendant ce glisser
     addingGroupListId: string | null = null
@@ -405,7 +407,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         if (!pane) return
         let ids: string[] = []
         if (pane.board) {
-            ids = displayOrder(pane.board, pane.board.list.show_done) // Sous-tâches comprises
+            ids = displayOrder(pane.board, pane.board.list.show_done, this.state.collapsedIds) // Sous-tâches affichées comprises
         } else if (pane.due) {
             ids = pane.due.map(task => task.id)
         }
@@ -807,7 +809,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     private visibleOrder(taskId: string): string[] {
         for (const pane of this.state.panes) {
             if (pane.board && findTask(pane.board, taskId)) {
-                return displayOrder(pane.board, pane.board.list.show_done)
+                return displayOrder(pane.board, pane.board.list.show_done, this.state.collapsedIds)
             }
             if (pane.due && isSmart(pane.listId) && pane.due.some(task => task.id === taskId)) {
                 return smartSections(pane.listId, pane.due, this.findSmartList(pane.listId), this.state.urgencyLevels)
@@ -923,7 +925,27 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     }
 
     /** Nouvelle sous-tâche (champ de l'overlay), à la fin des sous-tâches de parent. */
+    /** Flèche d'une tâche : replie ou rouvre ses sous-tâches. Retenu sur cet appareil. */
+    toggleSubtasks = (task: Task): void => {
+        this.setState(state => {
+            const collapsedIds = toggleCollapsed(state.collapsedIds, task.id)
+            writeCollapsed(collapsedIds)
+            return { collapsedIds }
+        })
+    }
+
+    /** Rouvre les sous-tâches d'une tâche repliée (on vient d'y ajouter une sous-tâche : on la montre). */
+    private expandSubtasks(taskId: string | null): void {
+        this.setState(state => {
+            if (taskId === null || !state.collapsedIds.includes(taskId)) return null
+            const collapsedIds = state.collapsedIds.filter(id => id !== taskId)
+            writeCollapsed(collapsedIds)
+            return { collapsedIds }
+        })
+    }
+
     createSubtask = async (parent: Task, title: string): Promise<void> => {
+        this.expandSubtasks(parent.id)
         try {
             const task = await api.createTask(parent.group_id, title, null, parent.id)
             this.updateBoards(board => appendTask(board, task))
@@ -1112,6 +1134,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         })
         const samePlace = tasks.every(task => task.group_id === groupId && task.parent_id === parentId)
         if (samePlace && order.join() === siblings.map(t => t.id).join()) return
+        this.expandSubtasks(parentId) // Déposées dans une tâche repliée : on la rouvre pour les voir
 
         const children = tasks.map(task => this.subtasksEverywhere(task.id)) // Elles suivent leur parent
         this.updateBoards(board => tasks.reduce((b, task, i) => placeTask(b, task, groupId, positions[i], children[i], parentId), board))
@@ -1599,6 +1622,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
             selectedTaskIds: this.state.selectedTaskIds,
             menuTaskId: this.state.taskMenu?.task.id ?? null,
             drag: this.state.drag,
+            collapsedIds: this.state.collapsedIds,
             addingGroup: this.state.addingGroupListId === board.list.id,
             onAddingGroupDone: () => this.setState({ addingGroupListId: null }),
             mobile: this.state.mobile,

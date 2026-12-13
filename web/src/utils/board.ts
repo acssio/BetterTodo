@@ -41,12 +41,15 @@ export function subtaskProgress(subtasks: Task[]): { done: number, total: number
 /**
  * Ordre de l'écran (sélection au Maj+clic, « Tout ») : chaque tâche normale suivie de ses
  * sous-tâches, groupe par groupe. Sans showDone, les tâches faites (et les sous-tâches d'une
- * tâche faite) sont absentes, comme à l'écran.
+ * tâche faite) sont absentes, comme à l'écran. Les sous-tâches des tâches de collapsed
+ * (repliées, 9-6) aussi.
  */
-export function displayOrder(board: Board, showDone: boolean): string[] {
+export function displayOrder(board: Board, showDone: boolean, collapsed: string[] = []): string[] {
     return board.groups.flatMap(group => group.tasks
         .filter(task => showDone || !task.done)
-        .flatMap(task => [task, ...group.subtasks.filter(t => t.parent_id === task.id && (showDone || !t.done))])
+        .flatMap(task => (collapsed.includes(task.id) ? [task] : [
+            task, ...group.subtasks.filter(t => t.parent_id === task.id && (showDone || !t.done)),
+        ]))
         .map(task => task.id))
 }
 

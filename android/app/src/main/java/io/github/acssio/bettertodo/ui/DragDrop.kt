@@ -43,6 +43,9 @@ object DragDrop {
     /** Part de la hauteur d'une tâche, en haut et en bas, qui place ENTRE deux tâches ; le milieu place dedans (comme NEST_BAND du site). */
     const val NEST_BAND = 0.25f
 
+    /** Index « à la fin » : dépôt dans une tâche repliée, dont les sous-tâches ne sont pas à l'écran (9-6, AT_END du site). */
+    const val AT_END = Int.MAX_VALUE
+
     /**
      * La cible sous le doigt (x, y) :
      *  - on ne garde que les éléments visibles de la colonne sous le doigt (vue colonnes : la page affichée),
@@ -59,6 +62,7 @@ object DragDrop {
      * @param visibleIds pour chaque groupe, les ids des tâches normales affichées dans l'ordre (y compris hors de l'écran)
      * @param children pour chaque tâche, les ids de ses sous-tâches affichées dans l'ordre
      * @param indent retrait de la ligne bleue parmi des sous-tâches, en px
+     * @param collapsed tâches aux sous-tâches repliées : leur milieu dépose à la fin (AT_END), leur bas après elles
      * @return null si rien ne peut recevoir le dépôt sous le doigt
      */
     fun computeDrop(
@@ -70,6 +74,7 @@ object DragDrop {
         children: Map<String, List<String>> = emptyMap(),
         canNest: Boolean = false,
         indent: Float = 0f,
+        collapsed: Set<String> = emptySet(),
     ): DropTarget? {
         val candidates = elements.filter { element ->
             !element.rect.isEmpty && x >= element.rect.left && x <= element.rect.right &&
@@ -104,8 +109,8 @@ object DragDrop {
                 when {
                     !canNest -> if (y < rect.center.y) between(index, rect.top) else between(index + 1, familyBottom(id, rect.bottom))
                     y < rect.top + band -> between(index, rect.top)
-                    y < rect.bottom - band -> inside(id, kids.size, familyBottom(id, rect.bottom))
-                    kids.isNotEmpty() -> inside(id, 0, rect.bottom)
+                    y < rect.bottom - band -> inside(id, if (id in collapsed) AT_END else kids.size, familyBottom(id, rect.bottom))
+                    kids.isNotEmpty() && id !in collapsed -> inside(id, 0, rect.bottom)
                     else -> between(index + 1, rect.bottom)
                 }
             }
