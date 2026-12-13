@@ -89,6 +89,8 @@ class SmartModel(
         fetch()
     }
 
+    override fun parentTitleOf(task: Task): String? = tasks.firstOrNull { it.task.id == task.id }?.parentTitle
+
     override fun placeOf(task: Task): String {
         val due = tasks.firstOrNull { it.task.id == task.id } ?: return ""
         return "${due.list.name} › ${due.groupName}"

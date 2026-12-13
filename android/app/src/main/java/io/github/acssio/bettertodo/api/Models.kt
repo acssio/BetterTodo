@@ -78,15 +78,22 @@ data class Task(
     val done: Boolean = false,
     val position: Int,
     val tags: List<String> = emptyList(),                    // Noms des tags, triés
+    @SerialName("parent_id") val parentId: String? = null,   // Sous-tâche (9-4) : sa tâche parente ; null = tâche normale
 )
 
-/** Un groupe d'une liste, avec ses tâches (dans GET /lists/{id}/board). */
+/**
+ * Un groupe d'une liste, avec ses tâches (dans GET /lists/{id}/board).
+ * Le serveur envoie toutes les tâches dans `tasks`, à plat ; BoardModel les range (Subtasks.split) :
+ * `tasks` = les tâches normales, `subtasks` = les sous-tâches du groupe. Ainsi le calcul des positions
+ * et le glisser ne voient que les tâches normales (comme le site, 9-2).
+ */
 @Serializable
 data class BoardGroup(
     val id: String,
     val name: String,
     val position: Int,
     val tasks: List<Task> = emptyList(),
+    val subtasks: List<Task> = emptyList(),
 )
 
 /** Réponse de GET /lists/{id}/board : tout ce qu'il faut pour afficher une liste. */
@@ -130,10 +137,11 @@ data class ListRef(
 data class DueInfo(
     val list: ListRef,
     @SerialName("group_name") val groupName: String,
+    @SerialName("parent_title") val parentTitle: String? = null, // Sous-tâche : le titre de sa tâche parente
 )
 
-/** Une tâche d'Aujourd'hui / Planifié, avec sa liste et son groupe d'origine. */
-data class DueTask(val task: Task, val list: ListRef, val groupName: String)
+/** Une tâche d'Aujourd'hui / Planifié, avec sa liste et son groupe d'origine (et sa tâche parente si c'est une sous-tâche). */
+data class DueTask(val task: Task, val list: ListRef, val groupName: String, val parentTitle: String? = null)
 
 /** GET /tasks/due/counts : compteurs des tuiles de l'accueil. */
 @Serializable
@@ -217,6 +225,7 @@ data class LoginRequest(val email: String, val password: String)
 data class CreateTaskRequest(
     val title: String,
     @SerialName("due_date") val dueDate: String? = null,
+    @SerialName("parent_id") val parentId: String? = null, // Sous-tâche (9-4)
 )
 
 @Serializable

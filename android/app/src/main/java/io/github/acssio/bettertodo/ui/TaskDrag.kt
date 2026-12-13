@@ -86,7 +86,9 @@ class TaskDragState {
 
     /** La tâche sous le doigt (coordonnées de la fenêtre), ou null. */
     fun taskAt(point: Offset): String? {
-        return elements.values.firstOrNull { it.kind == DropKind.TASK && !it.rect.isEmpty && it.rect.contains(point) }?.taskId
+        return elements.values.firstOrNull {
+            (it.kind == DropKind.TASK || it.kind == DropKind.SUBTASK) && !it.rect.isEmpty && it.rect.contains(point)
+        }?.taskId
     }
 
     fun start(ids: List<String>, title: String, at: Offset) {

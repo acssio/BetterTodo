@@ -269,4 +269,70 @@ class LocalApiTest {
         assertEquals(false, me.showToday)
         assertEquals(true, me.showScheduled)
     }
+
+    /** Sous-tâches (9-4) : mêmes règles que le serveur (9-1). */
+    @Test
+    fun sousTaches() = runBlocking {
+        val list = api.createList("Maison", null)
+        val group = api.board(list.id).groups.first()
+        val other = api.createGroup(list.id, "Plus tard")
+        val parent = api.createTask(group.id, "Cuisine")
+        val normal = api.createTask(group.id, "Vaisselle")
+        val four = api.createTask(group.id, "Four", parentId = parent.id)
+        val frigo = api.createTask(group.id, "Frigo", parentId = parent.id)
+
+        // Positions comptées entre voisines du même niveau
+        assertEquals(parent.id, four.parentId)
+        assertEquals(listOf(0, 1), listOf(four.position, frigo.position))
+        assertEquals(1, normal.position)
+
+        // Erreurs du serveur
+        expectError(400) { api.createTask(other.id, "X", parentId = parent.id) }   // Parent dans un autre groupe
+        expectError(400) { api.createTask(group.id, "X", parentId = four.id) }     // Un seul niveau
+        expectError(400) { api.updateTask(parent.id, TaskChanges().parentId(normal.id)) } // A des sous-tâches
+        expectError(400) { api.updateTask(normal.id, TaskChanges().parentId(normal.id)) } // Sa propre sous-tâche
+
+        // Réordonner entre sœurs
+        api.updateTask(frigo.id, TaskChanges().position(0))
+        assertEquals(listOf("Frigo", "Four"), api.board(list.id).groups.first().tasks.filter { it.parentId == parent.id }.sortedBy { it.position }.map { it.title })
+
+        // Devenir une sous-tâche, puis en sortir (à la fin du groupe)
+        val nested = api.updateTask(normal.id, TaskChanges().parentId(parent.id))
+        assertEquals(parent.id, nested.parentId)
+        assertEquals(2, nested.position)
+        val detached = api.updateTask(normal.id, TaskChanges().parentId(null))
+        assertNull(detached.parentId)
+        assertEquals(1, detached.position)
+
+        // Le parent change de groupe : ses sous-tâches le suivent
+        api.updateTask(parent.id, TaskChanges().groupId(other.id))
+        assertEquals(setOf("Cuisine", "Four", "Frigo"), api.board(list.id).groups.first { it.id == other.id }.tasks.map { it.title }.toSet())
+
+        // Une sous-tâche envoyée dans un autre groupe devient une tâche normale
+        val sortie = api.updateTask(four.id, TaskChanges().groupId(group.id))
+        assertNull(sortie.parentId)
+
+        // Cocher le parent coche ses sous-tâches ; le décocher ne les décoche pas
+        api.updateTask(parent.id, TaskChanges().done(true))
+        assertTrue(api.board(list.id).groups.flatMap { it.tasks }.first { it.id == frigo.id }.done)
+        api.updateTask(parent.id, TaskChanges().done(false))
+        assertTrue(api.board(list.id).groups.flatMap { it.tasks }.first { it.id == frigo.id }.done)
+
+        // Aujourd'hui : la sous-tâche avec le titre de son parent
+        api.updateTask(frigo.id, TaskChanges().done(false).dueDate("2026-01-01"))
+        assertEquals("Cuisine", api.dueTasks(null).first { it.task.id == frigo.id }.parentTitle)
+
+        // Vider les faites : un parent fait emporte ses sous-tâches, même à faire
+        api.updateTask(parent.id, TaskChanges().done(true))
+        api.updateTask(frigo.id, TaskChanges().done(false))
+        api.clearDone(list.id)
+        val left = api.board(list.id).groups.flatMap { it.tasks }.map { it.title }.toSet()
+        assertEquals(setOf("Vaisselle", "Four"), left)
+
+        // Supprimer un parent supprime ses sous-tâches
+        val p2 = api.createTask(group.id, "Salon")
+        api.createTask(group.id, "Canapé", parentId = p2.id)
+        api.deleteTask(p2.id)
+        assertEquals(setOf("Vaisselle", "Four"), api.board(list.id).groups.flatMap { it.tasks }.map { it.title }.toSet())
+    }
 }

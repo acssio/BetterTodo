@@ -172,8 +172,8 @@ class ApiClient(val serverUrl: String, private val token: String? = null) : Todo
      * Crée une tâche à la fin du groupe.
      * @param dueDate "2026-11-18", ou null pour une tâche sans échéance
      */
-    override suspend fun createTask(groupId: String, title: String, dueDate: String?): Task {
-        val body = json.encodeToString(CreateTaskRequest(title, dueDate))
+    override suspend fun createTask(groupId: String, title: String, dueDate: String?, parentId: String?): Task {
+        val body = json.encodeToString(CreateTaskRequest(title, dueDate, parentId))
         return json.decodeFromString(send("POST", "/groups/$groupId/tasks", body))
     }
 
@@ -200,7 +200,7 @@ class ApiClient(val serverUrl: String, private val token: String? = null) : Todo
     private fun parseDueTasks(text: String): List<DueTask> {
         val tasks = json.decodeFromString<List<Task>>(text)
         val infos = json.decodeFromString<List<DueInfo>>(text)
-        return tasks.zip(infos) { task, info -> DueTask(task, info.list, info.groupName) }
+        return tasks.zip(infos) { task, info -> DueTask(task, info.list, info.groupName, info.parentTitle) }
     }
 
     /** @param today date du jour du téléphone ("AAAA-MM-JJ") : c'est l'app qui connaît le fuseau horaire */

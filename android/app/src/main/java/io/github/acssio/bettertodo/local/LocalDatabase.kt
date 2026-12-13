@@ -27,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SyncStateEntity::class,
         SmartListEntity::class,
     ],
-    version = 4, // 2 : file d'attente de la synchronisation ; 3 : email du compte (8-5) ; 4 : listes intelligentes (8-6)
+    version = 5, // 2 : file d'attente de la synchronisation ; 3 : email du compte (8-5) ; 4 : listes intelligentes (8-6) ; 5 : sous-tâches (9-4)
     exportSchema = false,
 )
 abstract class LocalDatabase : RoomDatabase() {
@@ -69,6 +69,17 @@ abstract class LocalDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 4 → 5 : sous-tâches (9-4). SQLite accepte d'ajouter une colonne avec REFERENCES si elle vaut NULL par défaut ;
+         * Room vérifie au démarrage que la clé étrangère et l'index sont bien ceux de TaskEntity.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `parentId` TEXT DEFAULT NULL REFERENCES `tasks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_parentId` ON `tasks` (`parentId`)")
+            }
+        }
+
         @Volatile
         private var instance: LocalDatabase? = null
 
@@ -76,7 +87,7 @@ abstract class LocalDatabase : RoomDatabase() {
         fun get(context: Context): LocalDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(context.applicationContext, LocalDatabase::class.java, "bettertodo.db")
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

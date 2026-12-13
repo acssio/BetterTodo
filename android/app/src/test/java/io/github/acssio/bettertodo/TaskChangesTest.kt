@@ -43,4 +43,10 @@ class TaskChangesTest {
         assertEquals("""{"color":"#2F6FEB","icon":"house","default_view":"sections","show_done":true}""",
             ListChanges().color("#2F6FEB").icon("house").defaultView("sections").showDone(true).toJson())
     }
+
+    @Test
+    fun parentId() {
+        assertEquals("""{"parent_id":"p"}""", TaskChanges().parentId("p").toJson())
+        assertEquals("""{"parent_id":null}""", TaskChanges().parentId(null).toJson())
+    }
 }

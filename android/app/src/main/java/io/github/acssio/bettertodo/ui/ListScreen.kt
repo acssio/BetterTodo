@@ -220,20 +220,41 @@ private fun ColumnsView(model: BoardModel, groups: List<BoardGroup>, drag: TaskD
                 item(key = "head-" + group.id) {
                     Spacer(Modifier.fillMaxWidth().height(4.dp).then(drag.track("head-" + group.id, DropKind.HEAD, group.id)))
                 }
-                items(tasks, key = { it.id }) { task ->
-                    TaskItem(
-                        task,
-                        urgency = task.urgencyId?.let { model.urgencies[it] },
-                        card = true,
-                        onToggleDone = { model.toggleDone(task) },
-                        onOpen = { model.tap(task) },
-                        onLongPress = null, // Géré par le glisser (appui long sans bouger = sélection)
-                        selected = task.id in model.selectedIds,
-                        modifier = Modifier
-                            .animateItem() // Fondu quand une tâche cochée disparaît
-                            .then(drag.track("task-" + task.id, DropKind.TASK, group.id, task.id))
-                            .alpha(if (task.id in drag.draggedIds) 0.35f else 1f), // Tâches glissées : estompées
-                    )
+                // Chaque tâche, puis ses sous-tâches en retrait (9-4)
+                for (task in tasks) {
+                    item(key = task.id) {
+                        TaskItem(
+                            task,
+                            urgency = task.urgencyId?.let { model.urgencies[it] },
+                            card = true,
+                            onToggleDone = { model.toggleDone(task) },
+                            onOpen = { model.tap(task) },
+                            onLongPress = null, // Géré par le glisser (appui long sans bouger = sélection)
+                            selected = task.id in model.selectedIds,
+                            progress = model.progressOf(group, task.id),
+                            modifier = Modifier
+                                .animateItem() // Fondu quand une tâche cochée disparaît
+                                .then(drag.track("task-" + task.id, DropKind.TASK, group.id, task.id))
+                                .alpha(if (task.id in drag.draggedIds) 0.35f else 1f), // Tâches glissées : estompées
+                        )
+                    }
+                    val dragged = task.id in drag.draggedIds // Ses sous-tâches la suivent : estompées avec elle
+                    items(model.visibleSubtasks(group, task.id), key = { it.id }) { child ->
+                        TaskItem(
+                            child,
+                            urgency = child.urgencyId?.let { model.urgencies[it] },
+                            card = true,
+                            onToggleDone = { model.toggleDone(child) },
+                            onOpen = { model.tap(child) },
+                            onLongPress = null,
+                            selected = child.id in model.selectedIds,
+                            subtask = true,
+                            modifier = Modifier
+                                .animateItem()
+                                .then(drag.track("task-" + child.id, DropKind.SUBTASK, group.id, child.id))
+                                .alpha(if (dragged) 0.35f else 1f),
+                        )
+                    }
                 }
                 // Bas de la colonne : déposer ici = à la fin du groupe
                 item(key = "add-" + group.id) {
@@ -286,24 +307,48 @@ private fun LazyListScope.sectionItems(model: BoardModel, group: BoardGroup, dra
         }
     }
 
-    val tasks = model.visibleTasks(group)
-    items(tasks, key = { it.id }) { task ->
-        Column(
-            Modifier
-                .animateItem()
-                .then(drag.track("task-" + task.id, DropKind.TASK, group.id, task.id))
-                .alpha(if (task.id in drag.draggedIds) 0.35f else 1f), // Tâches glissées : estompées
-        ) {
-            TaskItem(
-                task,
-                urgency = task.urgencyId?.let { model.urgencies[it] },
-                card = false,
-                onToggleDone = { model.toggleDone(task) },
-                onOpen = { model.tap(task) },
-                onLongPress = null, // Géré par le glisser (appui long sans bouger = sélection)
-                selected = task.id in model.selectedIds,
-            )
-            HorizontalDivider(color = Palette.border)
+    // Chaque tâche, puis ses sous-tâches en retrait (9-4)
+    for (task in model.visibleTasks(group)) {
+        item(key = task.id) {
+            Column(
+                Modifier
+                    .animateItem()
+                    .then(drag.track("task-" + task.id, DropKind.TASK, group.id, task.id))
+                    .alpha(if (task.id in drag.draggedIds) 0.35f else 1f), // Tâches glissées : estompées
+            ) {
+                TaskItem(
+                    task,
+                    urgency = task.urgencyId?.let { model.urgencies[it] },
+                    card = false,
+                    onToggleDone = { model.toggleDone(task) },
+                    onOpen = { model.tap(task) },
+                    onLongPress = null, // Géré par le glisser (appui long sans bouger = sélection)
+                    selected = task.id in model.selectedIds,
+                    progress = model.progressOf(group, task.id),
+                )
+                HorizontalDivider(color = Palette.border)
+            }
+        }
+        val dragged = task.id in drag.draggedIds // Ses sous-tâches la suivent : estompées avec elle
+        items(model.visibleSubtasks(group, task.id), key = { it.id }) { child ->
+            Column(
+                Modifier
+                    .animateItem()
+                    .then(drag.track("task-" + child.id, DropKind.SUBTASK, group.id, child.id))
+                    .alpha(if (dragged) 0.35f else 1f),
+            ) {
+                TaskItem(
+                    child,
+                    urgency = child.urgencyId?.let { model.urgencies[it] },
+                    card = false,
+                    onToggleDone = { model.toggleDone(child) },
+                    onOpen = { model.tap(child) },
+                    onLongPress = null,
+                    selected = child.id in model.selectedIds,
+                    subtask = true,
+                )
+                HorizontalDivider(color = Palette.border)
+            }
         }
     }
     // Bas du groupe : déposer ici = à la fin du groupe

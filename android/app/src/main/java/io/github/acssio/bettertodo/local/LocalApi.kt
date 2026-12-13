@@ -339,16 +339,24 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
 
     // --- Tâches -----------------------------------------------------------------------
 
-    override suspend fun createTask(groupId: String, title: String, dueDate: String?): Task {
+    override suspend fun createTask(groupId: String, title: String, dueDate: String?, parentId: String?): Task {
         dao.group(groupId) ?: throw notFound()
         if (dueDate != null) checkDate(dueDate)
+        val clean = cleanTitle(title)
+        // Sous-tâche : le parent doit être une tâche normale de ce groupe (comme le serveur)
+        if (parentId != null) {
+            if (dao.task(parentId) == null) throw badRequest("Tâche parente inconnue")
+            val parentGroup = checkParent(parentId, null)
+            if (parentGroup != groupId) throw badRequest("La tâche parente doit être dans ce groupe")
+        }
         val task = TaskEntity(
             id = newId(),
             groupId = groupId,
-            title = cleanTitle(title),
+            title = clean,
             dueDate = dueDate,
-            position = nextPosition(dao.tasksOf(groupId).map { it.position }),
+            position = nextPosition(siblings(groupId, parentId).map { it.position }),
             createdAt = now(),
+            parentId = parentId,
         )
         db.withTransaction {
             dao.insertTask(task)
@@ -356,6 +364,7 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
                 put("id", task.id)
                 put("title", task.title)
                 if (dueDate != null) put("due_date", dueDate)
+                if (parentId != null) put("parent_id", parentId)
             })
         }
         return toTask(task)
@@ -389,22 +398,48 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
             if (urgencyId != null && dao.urgencyLevel(urgencyId) == null) throw badRequest("Niveau d'urgence inconnu")
             task = task.copy(urgencyId = urgencyId)
         }
+        val checking = "done" in fields && fields.getValue("done").jsonPrimitive.boolean && !task.done
         if ("done" in fields) {
             val done = fields.getValue("done").jsonPrimitive.boolean
             task = task.copy(done = done, doneAt = if (done) task.doneAt ?: now() else null)
         }
         fields.string("group_id")?.let {
             dao.group(it) ?: throw badRequest("Groupe inconnu")
-            task = task.copy(groupId = it)
         }
+
+        // Place après la modification : son groupe et son parent (même logique que TaskHandler.Update du serveur)
+        val oldGroup = task.groupId
+        val oldParent = task.parentId
+        var newGroup = fields.string("group_id") ?: oldGroup
+        var newParent = oldParent
+        if ("parent_id" in fields) {
+            newParent = fields.string("parent_id")
+        } else if (newGroup != oldGroup) {
+            newParent = null // Une sous-tâche envoyée dans un autre groupe devient une tâche normale
+        }
+        if ("parent_id" in fields && newParent != null) {
+            // Devenir une sous-tâche : le parent décide du groupe
+            if (dao.task(newParent) == null) throw badRequest("Tâche parente inconnue")
+            val parentGroup = checkParent(newParent, taskId)
+            if ("group_id" in fields && newGroup != parentGroup) throw badRequest("group_id doit être celui de la tâche parente")
+            newGroup = parentGroup
+        }
+        task = task.copy(groupId = newGroup, parentId = newParent)
         val tags = if ("tags" in fields) normalizeTags(fields.getValue("tags").jsonArray.map { it.jsonPrimitive.content }) else null
 
         db.withTransaction {
             dao.updateTask(task)
             if (tags != null) setTaskTags(task.id, tags)
-            if ("position" in fields || "group_id" in fields) {
+
+            // Les sous-tâches suivent leur parent : même groupe, et cochées avec lui (pas décochées)
+            val children = dao.subtasksOf(taskId)
+            if (newGroup != oldGroup) children.forEach { dao.updateTask(it.copy(groupId = newGroup)) }
+            if (checking) children.filter { !it.done }.forEach { dao.updateTask(it.copy(done = true, doneAt = it.doneAt ?: now())) }
+
+            // Changement de place : nouvelle position, ou à la fin de ses nouvelles voisines
+            if ("position" in fields || "group_id" in fields || "parent_id" in fields) {
                 val position = fields.int("position") ?: Ordering.END
-                val ids = Ordering.move(dao.tasksOf(task.groupId).map { it.id }, task.id, position)
+                val ids = Ordering.move(siblings(newGroup, newParent).map { it.id }, task.id, position)
                 ids.forEachIndexed { index, id -> dao.setTaskPosition(id, index) }
             }
             record("PATCH", "/tasks/$taskId", changes.toJson())
@@ -412,6 +447,28 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
         return toTask(dao.task(taskId) ?: throw notFound())
     }
 
+    /**
+     * Voisines d'une tâche pour les positions : les tâches normales du groupe (parentId null),
+     * ou les sous-tâches de parentId (comme taskOrdering du serveur), dans l'ordre.
+     */
+    private suspend fun siblings(groupId: String, parentId: String?): List<TaskEntity> =
+        dao.tasksOf(groupId).filter { it.parentId == parentId }
+
+    /**
+     * Vérifie que parentId peut recevoir taskId comme sous-tâche (taskId null = tâche à créer).
+     * Renvoie le groupe du parent ; sinon une erreur 400 avec le message du serveur (checkParent).
+     */
+    private suspend fun checkParent(parentId: String, taskId: String?): String {
+        if (parentId == taskId) throw badRequest("Une tâche ne peut pas être sa propre sous-tâche")
+        val parent = dao.task(parentId) ?: throw badRequest("Tâche parente inconnue")
+        if (parent.parentId != null) throw badRequest("Une sous-tâche ne peut pas avoir de sous-tâches")
+        if (taskId != null && dao.subtasksOf(taskId).isNotEmpty()) {
+            throw badRequest("Une tâche qui a des sous-tâches ne peut pas devenir une sous-tâche")
+        }
+        return parent.groupId
+    }
+
+    /** Ses sous-tâches partent avec elle (clé étrangère ON DELETE CASCADE, comme le serveur). */
     override suspend fun deleteTask(taskId: String) {
         dao.task(taskId) ?: throw notFound()
         db.withTransaction {
@@ -428,9 +485,12 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
         return tasks.mapNotNull { task ->
             val group = groups.getOrPut(task.groupId) { dao.group(task.groupId) } ?: return@mapNotNull null
             val list = lists.getOrPut(group.listId) { dao.list(group.listId) } ?: return@mapNotNull null
-            DueTask(task, ListRef(list.id, list.name, list.color, list.icon), group.name)
+            DueTask(task, ListRef(list.id, list.name, list.color, list.icon), group.name, parentTitleOf(task))
         }
     }
+
+    /** Sous-tâche : le titre de sa tâche parente (parent_title du serveur), sinon null. */
+    private suspend fun parentTitleOf(task: Task): String? = task.parentId?.let { dao.task(it)?.title }
 
     override suspend fun dueCounts(today: String): DueCounts {
         checkDate(today)
@@ -447,7 +507,7 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
     private suspend fun toTask(entity: TaskEntity): Task = toTasks(listOf(entity)).first()
 
     private fun TaskEntity.toTask(tags: List<String>) =
-        Task(id, groupId, title, notes, dueDate, dueTime, urgencyId, done, position, tags)
+        Task(id, groupId, title, notes, dueDate, dueTime, urgencyId, done, position, tags, parentId)
 
     /**
      * Remplace tous les tags de la tâche ; un nom inconnu crée le tag (comme setTaskTags du serveur).
@@ -494,7 +554,7 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
         return tasks.mapNotNull { task ->
             val group = dao.group(task.groupId) ?: return@mapNotNull null
             val owner = dao.list(group.listId) ?: return@mapNotNull null
-            DueTask(task, ListRef(owner.id, owner.name, owner.color, owner.icon), group.name)
+            DueTask(task, ListRef(owner.id, owner.name, owner.color, owner.icon), group.name, parentTitleOf(task))
         }
     }
 

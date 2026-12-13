@@ -50,6 +50,9 @@ import io.github.acssio.bettertodo.ui.theme.Palette
  * @param urgency le niveau d'urgence de la tâche, ou null
  * @param origin la liste d'origine, affichée dans Aujourd'hui / Planifié (null dans une liste)
  * @param selected dans la sélection : fond bleu clair
+ * @param subtask sous-tâche (9-4) : en retrait sous sa tâche parente
+ * @param progress tâche avec des sous-tâches : (faites, total), affiché « 1/3 » ; null sinon
+ * @param parentTitle sous-tâche dans Aujourd'hui / Planifié : « Liste › Parent » au lieu du seul nom de liste
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -63,6 +66,9 @@ fun TaskItem(
     modifier: Modifier = Modifier,
     origin: ListRef? = null,
     selected: Boolean = false,
+    subtask: Boolean = false,
+    progress: Pair<Int, Int>? = null,
+    parentTitle: String? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(10.dp)
@@ -93,7 +99,11 @@ fun TaskItem(
             .padding(end = 16.dp, top = 2.dp, bottom = 2.dp)
     }
 
-    Row(modifier.fillMaxWidth().then(frame), verticalAlignment = Alignment.Top) {
+    // Sous-tâche : en retrait, comme le site. Vue colonnes : la carte est décalée ;
+    // vue sections : la ligne garde toute la largeur (son fond aussi), c'est la case qui est décalée.
+    val outer = if (subtask && card) Modifier.padding(start = 20.dp) else Modifier
+    val inner = if (subtask && !card) Modifier.padding(start = 28.dp) else Modifier
+    Row(modifier.then(outer).fillMaxWidth().then(frame).then(inner), verticalAlignment = Alignment.Top) {
         CheckCircle(task.done, onToggleDone)
         Column(Modifier.weight(1f).padding(top = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -111,9 +121,10 @@ fun TaskItem(
                 }
             }
 
-            if (origin != null || task.tags.isNotEmpty() || task.dueDate != null || urgency != null) {
+            if (origin != null || progress != null || task.tags.isNotEmpty() || task.dueDate != null || urgency != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    origin?.let { ListOrigin(it) }
+                    origin?.let { ListOrigin(it, parentTitle) }
+                    progress?.let { SubtaskProgress(it.first, it.second) }
                     task.tags.forEach { tag -> TagChip(tag) }
                     task.dueDate?.let { DueDate(it, task.dueTime, task.done) }
                     urgency?.let { UrgencyPill(it) }
@@ -146,13 +157,28 @@ fun CheckCircle(done: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** Liste d'origine : petite icône dans sa couleur et nom (Aujourd'hui / Planifié). */
+/** Liste d'origine : petite icône dans sa couleur et nom (Aujourd'hui / Planifié), « Liste › Parent » pour une sous-tâche. */
 @Composable
-private fun ListOrigin(list: ListRef) {
+private fun ListOrigin(list: ListRef, parentTitle: String?) {
     val color = ListIcons.color(list.color)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(painterResource(ListIcons.drawable(list.icon)), contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
-        Text(list.name, fontSize = 12.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val label = if (parentTitle != null) "${list.name} › $parentTitle" else list.name
+        Text(label, fontSize = 12.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Compteur de sous-tâches « 1/3 » (icône ListChecks), en vert quand tout est fait (comme le site). */
+@Composable
+fun SubtaskProgress(done: Int, total: Int) {
+    val color = if (done == total) Palette.success else Palette.muted
+    Row(
+        Modifier.semantics { contentDescription = "$done sur $total sous-tâches faites" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(painterResource(R.drawable.lucide_ic_list_checks), contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
+        Text("$done/$total", fontSize = 12.sp, color = color)
     }
 }
 

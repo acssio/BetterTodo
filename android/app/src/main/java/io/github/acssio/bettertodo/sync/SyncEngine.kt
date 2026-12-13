@@ -281,6 +281,7 @@ class SyncEngine(private val db: LocalDatabase, val local: LocalApi, private val
                 doneAt = if (task.done) existing?.doneAt ?: now() else null,
                 position = task.position,
                 createdAt = existing?.createdAt ?: now(),
+                parentId = task.parentId, // Le serveur envoie les parents d'abord (clé étrangère)
             )
             safely("tâche ${task.id}") {
                 dao.upsertTask(entity)
@@ -430,7 +431,8 @@ class SyncEngine(private val db: LocalDatabase, val local: LocalApi, private val
                         put("name", group.name)
                     })
                 }
-                for (task in dao.tasksOf(group.id)) {
+                // Les tâches normales d'abord : une sous-tâche est créée après son parent (le serveur le vérifie)
+                for (task in dao.tasksOf(group.id).sortedBy { it.parentId != null }) {
                     val tags = dao.tagNamesOf(listOf(task.id)).map { it.name }
                     op("POST", "/groups/${group.id}/tasks", buildJsonObject {
                         put("id", task.id)
@@ -439,6 +441,7 @@ class SyncEngine(private val db: LocalDatabase, val local: LocalApi, private val
                         task.dueDate?.let { put("due_date", it) }
                         task.dueTime?.let { put("due_time", it) }
                         task.urgencyId?.let { put("urgency_id", it) }
+                        task.parentId?.let { put("parent_id", it) }
                         put("tags", buildJsonArray { tags.forEach { add(JsonPrimitive(it)) } })
                     })
                     if (task.done) op("PATCH", "/tasks/${task.id}", buildJsonObject { put("done", true) })

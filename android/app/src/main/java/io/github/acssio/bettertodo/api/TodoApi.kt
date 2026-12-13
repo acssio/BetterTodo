@@ -56,8 +56,12 @@ interface TodoApi {
 
     // --- Tâches ------------------------------------------------------------------
 
-    /** À la fin du groupe. @param dueDate "AAAA-MM-JJ" ou null */
-    suspend fun createTask(groupId: String, title: String, dueDate: String? = null): Task
+    /**
+     * À la fin du groupe (ou des sous-tâches de parentId).
+     * @param dueDate "AAAA-MM-JJ" ou null
+     * @param parentId la tâche parente (dans ce groupe) pour créer une sous-tâche, ou null
+     */
+    suspend fun createTask(groupId: String, title: String, dueDate: String? = null, parentId: String? = null): Task
     suspend fun updateTask(taskId: String, changes: TaskChanges): Task
     suspend fun deleteTask(taskId: String)
 

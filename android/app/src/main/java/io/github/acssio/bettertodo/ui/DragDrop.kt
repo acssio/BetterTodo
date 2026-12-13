@@ -16,6 +16,7 @@ enum class DropKind {
     TASK, // Une tâche : dépôt avant ou après elle
     HEAD, // Le haut d'un groupe (titre en vue sections, haut de la page en vue colonnes) : en tête
     END,  // Le bas d'un groupe (« Ajouter une tâche ») : à la fin
+    SUBTASK, // Une sous-tâche (9-4) : on la trouve sous le doigt (sélection), mais on ne dépose pas sur elle (9-5)
 }
 
 data class DropElement(val kind: DropKind, val groupId: String, val taskId: String?, val rect: Rect)
@@ -47,7 +48,7 @@ object DragDrop {
         dragged: Set<String>,
     ): DropTarget? {
         val candidates = elements.filter { element ->
-            !element.rect.isEmpty && x >= element.rect.left && x <= element.rect.right &&
+            element.kind != DropKind.SUBTASK && !element.rect.isEmpty && x >= element.rect.left && x <= element.rect.right &&
                 (element.taskId == null || element.taskId !in dragged)
         }
         val element = candidates.firstOrNull { y >= it.rect.top && y <= it.rect.bottom }
@@ -61,7 +62,7 @@ object DragDrop {
                 val count = visibleIds[element.groupId].orEmpty().count { it !in dragged }
                 DropTarget(element.groupId, count, rect.top, rect.left, rect.right)
             }
-            DropKind.TASK -> {
+            DropKind.SUBTASK, DropKind.TASK -> {
                 val others = visibleIds[element.groupId].orEmpty().filter { it !in dragged }
                 val index = others.indexOf(element.taskId).coerceAtLeast(0)
                 val after = y > rect.center.y

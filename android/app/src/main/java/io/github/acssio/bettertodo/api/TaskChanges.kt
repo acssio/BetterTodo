@@ -37,6 +37,9 @@ class TaskChanges {
     /** @param urgencyId id du niveau, ou null pour enlever l'urgence */
     fun urgencyId(urgencyId: String?) = apply { fields["urgency_id"] = urgencyId?.let { JsonPrimitive(it) } ?: JsonNull }
 
+    /** @param parentId la tâche parente (devenir une sous-tâche), ou null pour en sortir (9-4) */
+    fun parentId(parentId: String?) = apply { fields["parent_id"] = parentId?.let { JsonPrimitive(it) } ?: JsonNull }
+
     /** Remplace TOUS les tags de la tâche (noms). */
     fun tags(tags: List<String>) = apply { fields["tags"] = JsonArray(tags.map { JsonPrimitive(it) }) }
 

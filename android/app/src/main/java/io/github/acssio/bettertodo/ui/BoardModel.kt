@@ -34,8 +34,11 @@ class BoardModel(
     /** La liste à jour (après chargement), sinon celle de l'accueil. */
     val currentList: TodoList get() = board?.list ?: list
 
+    /** Tâches normales et sous-tâches (9-4). */
     override val allTasks: List<Task>
-        get() = board?.groups?.flatMap { it.tasks } ?: emptyList()
+        get() = board?.let { allTasksOf(it) } ?: emptyList()
+
+    override val knowsSubtasks: Boolean = true
 
     override val hidesDoneTasks: Boolean
         get() = !currentList.showDone
@@ -45,7 +48,7 @@ class BoardModel(
     }
 
     override suspend fun loadData() {
-        board = api.board(list.id)
+        board = splitSubtasks(api.board(list.id)) // Les sous-tâches à part (voir BoardGroup)
     }
 
     override fun applyLocal(task: Task) {
@@ -58,28 +61,66 @@ class BoardModel(
 
     override fun groupsFor(task: Task): List<BoardGroup> = board?.groups ?: emptyList()
 
+    /** L'ordre de l'écran : chaque tâche suivie de ses sous-tâches affichées. */
     override val visibleTaskIds: List<String>
-        get() = board?.groups?.flatMap { group -> visibleTasks(group).map { it.id } } ?: emptyList()
+        get() = board?.groups?.flatMap { group ->
+            visibleTasks(group).flatMap { task -> listOf(task.id) + visibleSubtasks(group, task.id).map { it.id } }
+        } ?: emptyList()
 
     override fun listIdOf(task: Task): String = list.id
 
-    /** Même liste : à la fin du groupe ; autre liste : la tâche quitte l'écran. */
+    /**
+     * Même liste : à la fin du groupe ; autre liste : la tâche (et ses sous-tâches) quitte l'écran.
+     * Une sous-tâche envoyée dans un autre groupe devient une tâche normale (comme le serveur).
+     */
     override fun applyMoved(task: Task, listId: String, groupId: String) {
         if (listId == list.id) {
-            applyLocal(task.copy(groupId = groupId))
+            applyLocal(task.copy(groupId = groupId, parentId = if (groupId == task.groupId) task.parentId else null))
         } else {
             removeLocal(task.id)
         }
     }
 
-    /** Pour chaque groupe, les ids des tâches affichées dans l'ordre (cible d'un glisser). */
+    override fun parentTitleOf(task: Task): String? = task.parentId?.let { id -> allTasks.firstOrNull { it.id == id }?.title }
+
+    /** Les sous-tâches ne se glissent pas encore (9-5) : seules les tâches normales partent. */
+    override fun idsToDrag(taskId: String): List<String> {
+        val byId = allTasks.associateBy { it.id }
+        return super.idsToDrag(taskId).filter { byId[it]?.parentId == null }
+    }
+
+    /** Pour chaque groupe, les ids des tâches normales affichées dans l'ordre (cible d'un glisser). */
     fun visibleIdsByGroup(): Map<String, List<String>> {
         return board?.groups?.associate { group -> group.id to visibleTasks(group).map { it.id } } ?: emptyMap()
     }
 
-    /** Les tâches à afficher dans un groupe (sans les faites si la liste les masque). */
+    /** Les tâches normales à afficher dans un groupe (sans les faites si la liste les masque). */
     fun visibleTasks(group: BoardGroup): List<Task> {
         return visibleTasks(group.tasks, currentList.showDone, leavingIds)
+    }
+
+    /** Les sous-tâches de parentId à afficher, dans l'ordre. */
+    fun visibleSubtasks(group: BoardGroup, parentId: String): List<Task> {
+        return visibleTasks(group.subtasks.filter { it.parentId == parentId }, currentList.showDone, leavingIds)
+    }
+
+    /** Compteur « 1/3 » d'une tâche (faites comprises, même masquées), ou null si elle n'a pas de sous-tâches. */
+    fun progressOf(group: BoardGroup, parentId: String): Pair<Int, Int>? {
+        val children = group.subtasks.filter { it.parentId == parentId }
+        return if (children.isEmpty()) null else children.count { it.done } to children.size
+    }
+
+    /** Ajoute une sous-tâche à la fin de celles de parent (panneau de la tâche). Elle apparaît à la réponse. */
+    override fun createSubtask(parent: Task, title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            try {
+                applyLocal(api.createTask(parent.groupId, clean, parentId = parent.id))
+            } catch (e: ApiError) {
+                handleFailure(e) {}
+            }
+        }
     }
 
     /** Ajoute une tâche à la fin du groupe. Elle apparaît à la réponse du serveur (il faut son id). */
@@ -142,9 +183,9 @@ class BoardModel(
     /** Vue colonnes : le groupe affiché (le menu de la liste propose de le renommer / supprimer). */
     var shownGroupId by mutableStateOf<String?>(null)
 
-    /** Nombre de tâches faites (« Vider les tâches faites »). */
+    /** Nombre de tâches que « Vider les tâches faites » supprime (sous-tâches d'une tâche faite comprises). */
     val doneCount: Int
-        get() = allTasks.count { it.done }
+        get() = board?.let { allTasksOf(it).size - allTasksOf(withoutDone(it)).size } ?: 0
 
     fun openListEditor() {
         editingList = true
@@ -301,16 +342,36 @@ class BoardModel(
     }
 
     companion object {
-        /** Copie du board sans les tâches faites (« Vider les tâches faites »). */
-        fun withoutDone(board: Board): Board {
-            return board.copy(groups = board.groups.map { group -> group.copy(tasks = group.tasks.filter { !it.done }) })
+        /** Range les tâches envoyées à plat par l'API : tâches normales dans tasks, sous-tâches dans subtasks. */
+        fun splitSubtasks(board: Board): Board {
+            return board.copy(groups = board.groups.map { group ->
+                val all = group.tasks + group.subtasks
+                group.copy(tasks = all.filter { it.parentId == null }, subtasks = all.filter { it.parentId != null })
+            })
         }
 
-        /** Confirmation de suppression d'un groupe, avec le nombre de tâches (comme le site). */
-        fun deleteGroupMessage(group: BoardGroup): String = when (group.tasks.size) {
+        /** Toutes les tâches du board : normales et sous-tâches. */
+        fun allTasksOf(board: Board): List<Task> = board.groups.flatMap { it.tasks + it.subtasks }
+
+        /**
+         * Copie du board sans les tâches faites (« Vider les tâches faites ») :
+         * une tâche faite emporte toutes ses sous-tâches, faites ou non (comme le serveur).
+         */
+        fun withoutDone(board: Board): Board {
+            val doneParents = board.groups.flatMap { it.tasks }.filter { it.done }.map { it.id }.toSet()
+            return board.copy(groups = board.groups.map { group ->
+                group.copy(
+                    tasks = group.tasks.filter { !it.done },
+                    subtasks = group.subtasks.filter { !it.done && it.parentId !in doneParents },
+                )
+            })
+        }
+
+        /** Confirmation de suppression d'un groupe, avec le nombre de tâches, sous-tâches comprises (comme le site). */
+        fun deleteGroupMessage(group: BoardGroup): String = when (val count = group.tasks.size + group.subtasks.size) {
             0 -> "Supprimer le groupe « ${group.name} » ?"
             1 -> "Supprimer le groupe « ${group.name} » et sa tâche ?"
-            else -> "Supprimer le groupe « ${group.name} » et ses ${group.tasks.size} tâches ?"
+            else -> "Supprimer le groupe « ${group.name} » et ses $count tâches ?"
         }
 
         /** Confirmation de « Vider les tâches faites » (comme le site). */
@@ -326,16 +387,20 @@ class BoardModel(
         fun reorder(board: Board, movedIds: List<String>, groupId: String, beforeId: String?): Board {
             val byId = board.groups.flatMap { it.tasks }.associateBy { it.id }
             val moved = movedIds.mapNotNull { byId[it]?.copy(groupId = groupId) }
+            // Leurs sous-tâches les suivent dans le groupe d'arrivée
+            val children = board.groups.flatMap { it.subtasks }.filter { it.parentId in movedIds }
+            val childIds = children.map { it.id }.toSet()
             val groups = board.groups.map { group ->
                 val others = group.tasks.filter { it.id !in movedIds }
+                val subtasks = group.subtasks.filter { it.id !in childIds }
                 if (group.id != groupId) {
-                    group.copy(tasks = others)
+                    group.copy(tasks = others, subtasks = subtasks)
                 } else {
                     val index = if (beforeId == null) others.size else others.indexOfFirst { it.id == beforeId }.let { if (it < 0) others.size else it }
-                    group.copy(tasks = others.take(index) + moved + others.drop(index))
+                    group.copy(tasks = others.take(index) + moved + others.drop(index), subtasks = subtasks + children.map { it.copy(groupId = groupId) })
                 }
             }
-            return board.copy(groups = groups)
+            return if (groups == board.groups) board else board.copy(groups = groups)
         }
 
         /**
@@ -353,23 +418,45 @@ class BoardModel(
          * On ne modifie jamais le board en place : Compose ne verrait pas le changement.
          */
         fun applyTask(board: Board, task: Task): Board {
-            val current = board.groups.flatMap { it.tasks }.firstOrNull { it.id == task.id }
-            if (current != null && current.groupId == task.groupId) {
+            val current = allTasksOf(board).firstOrNull { it.id == task.id }
+            if (current != null && current.groupId == task.groupId && current.parentId == task.parentId) {
                 val groups = board.groups.map { group ->
-                    group.copy(tasks = group.tasks.map { if (it.id == task.id) task else it })
+                    group.copy(
+                        tasks = group.tasks.map { if (it.id == task.id) task else it },
+                        subtasks = group.subtasks.map { if (it.id == task.id) task else it },
+                    )
                 }
                 return board.copy(groups = groups)
             }
 
-            val groups = removeTask(board, task.id).groups.map { group ->
-                if (group.id == task.groupId) group.copy(tasks = group.tasks + task) else group
+            // Changement de groupe ou de parent (ou nouvelle tâche) : à la fin de ses nouvelles voisines.
+            // Une tâche normale qui change de groupe emmène ses sous-tâches.
+            val children = if (current != null && current.groupId != task.groupId && task.parentId == null) {
+                board.groups.flatMap { it.subtasks }.filter { it.parentId == task.id }.map { it.copy(groupId = task.groupId) }
+            } else {
+                emptyList()
+            }
+            val childIds = children.map { it.id }.toSet()
+            val groups = board.groups.map { group ->
+                var tasks = group.tasks.filter { it.id != task.id }
+                var subtasks = group.subtasks.filter { it.id != task.id && it.id !in childIds }
+                if (group.id == task.groupId) {
+                    if (task.parentId == null) tasks = tasks + task else subtasks = subtasks + task
+                    subtasks = subtasks + children
+                }
+                group.copy(tasks = tasks, subtasks = subtasks)
             }
             return board.copy(groups = groups)
         }
 
-        /** Copie du board sans la tâche. */
+        /** Copie du board sans la tâche ni ses sous-tâches (supprimées avec elle, ou parties avec elle dans une autre liste). */
         fun removeTask(board: Board, taskId: String): Board {
-            return board.copy(groups = board.groups.map { group -> group.copy(tasks = group.tasks.filter { it.id != taskId }) })
+            return board.copy(groups = board.groups.map { group ->
+                group.copy(
+                    tasks = group.tasks.filter { it.id != taskId },
+                    subtasks = group.subtasks.filter { it.id != taskId && it.parentId != taskId },
+                )
+            })
         }
     }
 }
