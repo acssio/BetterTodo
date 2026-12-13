@@ -34,8 +34,9 @@ interface TaskRowProps {
     onTouchDragStart?: (task: Task, x: number, y: number) => void
     onTouchDragMove?: (x: number, y: number) => void
     onTouchDragEnd?: (drop: boolean) => void
-    subtask?: boolean                         // Sous-tâche : en retrait sous son parent, pas glissable (pour l'instant)
+    subtask?: boolean                         // Sous-tâche : en retrait sous son parent
     progress?: { done: number, total: number } // Tâche avec des sous-tâches : compteur « 1/3 »
+    dropInto?: boolean                        // Glisser en cours : les tâches glissées iront dans ses sous-tâches
 }
 
 class TaskRowState {
@@ -193,6 +194,7 @@ export class TaskRow extends React.Component<TaskRowProps, TaskRowState> {
         if (editing) classes.push('editing')
         if (this.state.lifted) classes.push('lifted')
         if (this.props.subtask) classes.push('subtask')
+        if (this.props.dropInto) classes.push('drop-into')
         if (this.props.leaving) classes.push('leaving')
 
         return (
@@ -203,7 +205,7 @@ export class TaskRow extends React.Component<TaskRowProps, TaskRowState> {
                 data-parent-id={task.parent_id ?? undefined} // Sous-tâche : ignorée pour calculer où déposer (computeDropIndex)
                 role="button"
                 tabIndex={0}
-                draggable={(this.props.canDrag ?? true) && !editing && !this.props.tapToOpen && !this.props.subtask}
+                draggable={(this.props.canDrag ?? true) && !editing && !this.props.tapToOpen}
                 onClick={this.onClick}
                 onKeyDown={this.onKeyDown}
                 onDragStart={this.onDragStart}

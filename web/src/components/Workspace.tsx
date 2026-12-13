@@ -11,7 +11,7 @@ import {
     setParent, subtasksOf,
 } from '../utils/board'
 import { todayIso } from '../utils/dates'
-import { AUTO_SCROLL, autoScrollSpeed, computeDropIndex, sideEdge, type DragState, type DropTarget } from '../utils/dragDrop'
+import { AUTO_SCROLL, autoScrollSpeed, computeDropPlace, sideEdge, type DragState, type DropTarget } from '../utils/dragDrop'
 import { detectMobileLayout } from '../utils/mobileLayout'
 import { selectRange } from '../utils/selection'
 import { customSmartId, isBuiltInSmart, isSmart, smartSections, SMART_TODAY } from '../utils/smartLists'
@@ -941,10 +941,11 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
      */
     startTaskDrag = (task: Task): void => {
         const { taskIds, withSelection } = this.dragTaskIds(task)
+        const canNest = this.canNest(taskIds)
 
         // setTimeout : laisse le navigateur faire sa « photo » de la carte avant de la griser
         window.setTimeout(() => this.setState(state => ({
-            drag: { taskIds, target: null },
+            drag: { taskIds, canNest, target: null },
             openTask: null,
             selectedTaskIds: withSelection ? state.selectedTaskIds : [],
         })), 0)
@@ -954,11 +955,16 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     private dragTaskIds(task: Task): { taskIds: string[], withSelection: boolean } {
         const selected = this.state.selectedTaskIds
         const withSelection = selected.length > 1 && selected.includes(task.id)
-        // Les sous-tâches sélectionnées ne sont pas encore glissées avec les autres (étape 9-3)
+        // Une sous-tâche dont le parent est aussi glissé n'est pas glissée à part : elle suit son parent
         const taskIds = withSelection
-            ? this.selectionInOrder(selected).filter(id => !this.findAnyTask(id)?.parent_id)
+            ? this.selectionInOrder(selected).filter(id => !selected.includes(this.findAnyTask(id)?.parent_id ?? ''))
             : [task.id]
         return { taskIds, withSelection }
+    }
+
+    /** Les tâches glissées peuvent devenir des sous-tâches si aucune n'a de sous-tâches (un seul niveau). */
+    private canNest(taskIds: string[]): boolean {
+        return taskIds.every(id => this.subtasksEverywhere(id).length === 0)
     }
 
     endTaskDrag = (): void => {
@@ -979,8 +985,9 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     touchDragStart = (task: Task, x: number, y: number): void => {
         const { taskIds, withSelection } = this.dragTaskIds(task)
+        const canNest = this.canNest(taskIds)
         this.setState(state => ({
-            drag: { taskIds, target: null },
+            drag: { taskIds, canNest, target: null },
             openTask: null,
             selectedTaskIds: withSelection ? state.selectedTaskIds : [],
             touchGhost: { x, y, title: task.title, count: taskIds.length },
@@ -1049,8 +1056,11 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         const drag = this.state.drag
         if (zone && drag) {
             const groupId = zone.dataset.dropGroup!
-            const index = computeDropIndex(zone, point.y, drag.taskIds)
-            if (drag.target?.groupId !== groupId || drag.target.index !== index) this.setDropTarget({ groupId, index })
+            const { index, parentId } = computeDropPlace(zone, point.y, drag.taskIds, drag.canNest)
+            const target = drag.target
+            if (target?.groupId !== groupId || target.index !== index || target.parentId !== parentId) {
+                this.setDropTarget({ groupId, index, parentId })
+            }
         }
 
         this.touchFrame = requestAnimationFrame(this.onTouchDragFrame)
@@ -1064,16 +1074,19 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         const drag = this.state.drag
         this.setState({ drag: null })
         if (drag?.target) {
-            void this.moveTasks(drag.taskIds, drag.target.groupId, drag.target.index)
+            void this.moveTasks(drag.taskIds, drag.target)
         }
     }
 
     /**
      * Déplace une ou plusieurs tâches dans un groupe, éventuellement d'une AUTRE liste (vue scindée).
-     * Elles arrivent côte à côte, dans l'ordre de taskIds.
-     * visibleIndex : index sous la souris, compté parmi les tâches affichées sans les tâches déplacées.
+     * Elles arrivent côte à côte, dans l'ordre de taskIds :
+     *   - parmi les tâches normales du groupe (place.parentId = null) : une sous-tâche en sort ;
+     *   - parmi les sous-tâches de place.parentId : elles deviennent ses sous-tâches (9-3).
+     * place.index : compté parmi les voisines affichées, sans les tâches déplacées.
      */
-    private async moveTasks(taskIds: string[], groupId: string, visibleIndex: number): Promise<void> {
+    private async moveTasks(taskIds: string[], place: DropTarget): Promise<void> {
+        const { groupId, parentId, index: visibleIndex } = place
         const boards = this.boards()
         const target = boardWithGroup(boards, groupId)
         const group = target?.groups.find(g => g.id === groupId)
@@ -1083,29 +1096,34 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
             .filter(task => task !== undefined)
         if (!target || !group || tasks.length === 0) return
 
+        // Voisines à l'arrivée : les tâches normales du groupe, ou les sous-tâches du parent visé
+        const siblings = parentId === null ? group.tasks : subtasksOf(target, parentId)
+
         // Les tâches iront juste avant beforeId : on calcule la position de chacune pour l'API
         const movedIds = tasks.map(task => task.id)
-        const beforeId = dropAnchor(group.tasks, movedIds, visibleIndex, target.list.show_done)
-        const positions = multiMovePositions(group.tasks.map(t => t.id), movedIds, beforeId)
+        const beforeId = dropAnchor(siblings, movedIds, visibleIndex, target.list.show_done)
+        const positions = multiMovePositions(siblings.map(t => t.id), movedIds, beforeId)
 
         // Reposées à leur place : rien à faire
-        let order = group.tasks.map(t => t.id)
+        let order = siblings.map(t => t.id)
         movedIds.forEach((id, i) => {
             order = order.filter(other => other !== id)
             order.splice(positions[i], 0, id)
         })
-        const sameGroup = tasks.every(task => task.group_id === groupId)
-        if (sameGroup && order.join() === group.tasks.map(t => t.id).join()) return
+        const samePlace = tasks.every(task => task.group_id === groupId && task.parent_id === parentId)
+        if (samePlace && order.join() === siblings.map(t => t.id).join()) return
 
         const children = tasks.map(task => this.subtasksEverywhere(task.id)) // Elles suivent leur parent
-        this.updateBoards(board => tasks.reduce((b, task, i) => placeTask(b, task, groupId, positions[i], children[i]), board))
+        this.updateBoards(board => tasks.reduce((b, task, i) => placeTask(b, task, groupId, positions[i], children[i], parentId), board))
         const fromOtherList = tasks.some(task => boardWithTask(boards, task.id)?.list.id !== target.list.id)
 
         // Une requête après l'autre : chaque position suppose que les précédentes sont déjà faites
         try {
             for (let i = 0; i < tasks.length; i++) {
                 const changes: TaskChanges = { position: positions[i] }
-                if (tasks[i].group_id !== groupId) changes.group_id = groupId
+                if (tasks[i].parent_id !== parentId) changes.parent_id = parentId // Devenir une sous-tâche, ou en sortir
+                // Le groupe d'une sous-tâche est celui de son parent : on ne l'envoie que pour une tâche normale
+                if (tasks[i].group_id !== groupId && parentId === null) changes.group_id = groupId
                 await api.updateTask(tasks[i].id, changes)
             }
         } catch (error) {

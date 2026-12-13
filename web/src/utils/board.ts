@@ -221,15 +221,29 @@ export function visibleToFullIndex(tasks: Task[], movedId: string, visibleIndex:
  *   - si ce board contient le groupe, elle y est insérée.
  * On appelle donc cette fonction sur chaque board affiché.
  * children : ses sous-tâches (cherchées dans tous les boards), qui la suivent dans groupId.
+ * parentId (9-3) : null = parmi les tâches normales ; sinon elle devient une sous-tâche de parentId,
+ * et index est compté parmi les sous-tâches de ce parent.
  */
-export function placeTask(board: Board, task: Task, groupId: string, index: number, children: Task[] = []): Board {
-    const moved: Task = { ...task, group_id: groupId, parent_id: null } // Une sous-tâche déplacée devient normale
+export function placeTask(
+    board: Board, task: Task, groupId: string, index: number, children: Task[] = [], parentId: string | null = null,
+): Board {
+    const moved: Task = { ...task, group_id: groupId, parent_id: parentId }
     const without = moveSubtasks(removeTask(board, task.id), children, groupId) // Ses sous-tâches la suivent
     return mapGroups(without, group => {
         if (group.id !== groupId) return group
-        const tasks = [...group.tasks]
-        tasks.splice(Math.max(0, Math.min(index, tasks.length)), 0, moved)
-        return { ...group, tasks }
+        if (parentId === null) {
+            const tasks = [...group.tasks]
+            tasks.splice(Math.max(0, Math.min(index, tasks.length)), 0, moved)
+            return { ...group, tasks }
+        }
+        // Parmi les sous-tâches de parentId : avant la sœur n° index, ou juste après la dernière
+        const subtasks = [...group.subtasks]
+        const sisters = subtasks.filter(t => t.parent_id === parentId)
+        const before = sisters[Math.max(0, index)]
+        const at = before ? subtasks.indexOf(before)
+            : sisters.length > 0 ? subtasks.indexOf(sisters[sisters.length - 1]) + 1 : subtasks.length
+        subtasks.splice(at, 0, moved)
+        return { ...group, subtasks }
     })
 }
 

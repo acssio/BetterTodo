@@ -93,16 +93,32 @@ export class Board extends React.Component<TaskViewProps, BoardState> {
     private renderTask(group: BoardGroup, task: Task, dragging: boolean): React.ReactNode {
         const children = group.subtasks.filter(t => t.parent_id === task.id)
         const shown = this.props.board.list.show_done ? children : children.filter(t => !t.done)
+        const drag = this.props.drag
+        const into = drag?.target?.parentId === task.id // Dépôt parmi ses sous-tâches : ligne bleue + tâche surlignée
+
+        // Comme TaskDropZone : la ligne de dépôt à l'index visé, en sautant les sous-tâches glissées
+        const items: React.ReactNode[] = []
+        let visibleIndex = 0
+        for (const child of shown) {
+            const childDragging = dragging || (drag?.taskIds.includes(child.id) ?? false)
+            if (!childDragging) {
+                if (into && drag?.target?.index === visibleIndex) items.push(<div key="drop" className="drop-indicator drop-subtask" />)
+                visibleIndex++
+            }
+            items.push(this.renderCard(child, childDragging))
+        }
+        if (into && drag?.target?.index === visibleIndex) items.push(<div key="drop" className="drop-indicator drop-subtask" />)
+
         return (
             <React.Fragment key={task.id}>
-                {this.renderCard(task, dragging, subtaskProgress(children))}
-                {shown.map(child => this.renderCard(child, dragging))}
+                {this.renderCard(task, dragging, subtaskProgress(children), into)}
+                {items}
             </React.Fragment>
         )
     }
 
     /** Une carte : tâche normale (avec le compteur de ses sous-tâches) ou sous-tâche (sans progress). */
-    private renderCard(task: Task, dragging: boolean, progress?: { done: number, total: number }): React.ReactNode {
+    private renderCard(task: Task, dragging: boolean, progress?: { done: number, total: number }, dropInto = false): React.ReactNode {
         const { urgencyLevels, actions, openTaskId, selectedTaskIds } = this.props
         const subtask = task.parent_id !== null
         return (
@@ -116,9 +132,10 @@ export class Board extends React.Component<TaskViewProps, BoardState> {
                 dragging={dragging}
                 subtask={subtask}
                 progress={progress}
+                dropInto={dropInto}
                 tapToOpen={this.props.mobile}
                 selecting={selectedTaskIds.length > 0}
-                onTouchDragStart={this.props.mobile && !subtask ? actions.touchDragStart : undefined}
+                onTouchDragStart={this.props.mobile ? actions.touchDragStart : undefined}
                 onTouchDragMove={actions.touchDragMove}
                 onTouchDragEnd={actions.touchDragEnd}
                 onToggle={actions.toggleTask}

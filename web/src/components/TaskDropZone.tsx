@@ -1,6 +1,6 @@
 import * as React from 'react'
 import type { Task } from '../api/types'
-import { computeDropIndex, type DragState } from '../utils/dragDrop'
+import { computeDropPlace, type DragState } from '../utils/dragDrop'
 import type { TaskViewActions } from './actions'
 import './TaskDropZone.css'
 
@@ -20,8 +20,10 @@ interface TaskDropZoneProps {
  * colonnes (TaskCard) et sections (TaskRow), puisque dans les deux cas les
  * tâches sont empilées verticalement.
  *
- *   dragover → calcule l'index sous la souris → actions.setDropTarget → ligne bleue
+ *   dragover → calcule la place sous la souris → actions.setDropTarget → ligne bleue
  *   drop     → actions.dropTask()
+ * Sous-tâches (9-3) : le milieu d'une tâche dépose dedans (computeDropPlace). Cette ligne-ci
+ * n'est dessinée qu'entre les tâches normales ; la vue dessine celle des sous-tâches (renderTask).
  */
 export class TaskDropZone extends React.Component<TaskDropZoneProps> {
     onDragOver = (event: React.DragEvent<HTMLElement>): void => {
@@ -30,10 +32,10 @@ export class TaskDropZone extends React.Component<TaskDropZoneProps> {
         event.preventDefault()    // Sans ça, le navigateur refuse le dépôt
         event.dataTransfer.dropEffect = 'move'
 
-        const index = computeDropIndex(event.currentTarget, event.clientY, drag.taskIds)
+        const { index, parentId } = computeDropPlace(event.currentTarget, event.clientY, drag.taskIds, drag.canNest)
         const target = drag.target
-        if (!target || target.groupId !== groupId || target.index !== index) {
-            this.props.actions.setDropTarget({ groupId, index })
+        if (!target || target.groupId !== groupId || target.index !== index || target.parentId !== parentId) {
+            this.props.actions.setDropTarget({ groupId, index, parentId })
         }
     }
 
@@ -54,6 +56,7 @@ export class TaskDropZone extends React.Component<TaskDropZoneProps> {
         const { drag, groupId, tasks } = this.props
         const target = drag?.target
         const isDropZone = target !== undefined && target !== null && target.groupId === groupId
+        const between = isDropZone && target.parentId === null // Ligne entre deux tâches normales
 
         // On insère la ligne de dépôt à l'index visé, en sautant les tâches glissées
         const items: React.ReactNode[] = []
@@ -61,14 +64,14 @@ export class TaskDropZone extends React.Component<TaskDropZoneProps> {
         for (const task of tasks) {
             const dragging = drag?.taskIds.includes(task.id) ?? false
             if (!dragging) {
-                if (isDropZone && target.index === visibleIndex) {
+                if (between && target.index === visibleIndex) {
                     items.push(<div key="drop" className="drop-indicator" />)
                 }
                 visibleIndex++
             }
             items.push(this.props.renderTask(task, dragging))
         }
-        if (isDropZone && target.index === visibleIndex) {
+        if (between && target.index === visibleIndex) {
             items.push(<div key="drop" className="drop-indicator" />)
         }
 

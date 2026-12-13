@@ -285,6 +285,23 @@ describe('sous-tâches : modifications', () => {
         expect(subIds(moved, 1)).toEqual(['d1', 'a1', 'a2'])
     })
 
+    it('placeTask avec parentId : devient une sous-tâche, à l\'index parmi ses sœurs', () => {
+        const board = makeSubBoard()
+        const first = placeTask(board, findTask(board, 'c')!, 'g1', 0, [], 'a')
+        expect(subIds(first, 0)).toEqual(['c', 'a1', 'a2'])
+        expect(ids(first, 0)).toEqual(['a', 'b'])
+        expect(findTask(first, 'c')).toMatchObject({ parent_id: 'a', group_id: 'g1' })
+        expect(subIds(placeTask(board, findTask(board, 'c')!, 'g1', 1, [], 'a'), 0)).toEqual(['a1', 'c', 'a2'])
+        expect(subIds(placeTask(board, findTask(board, 'c')!, 'g1', 9, [], 'a'), 0)).toEqual(['a1', 'a2', 'c'])
+    })
+
+    it('placeTask avec parentId : en tête des sous-tâches d\'une tâche d\'un autre groupe', () => {
+        const board = makeSubBoard()
+        const moved = placeTask(board, findTask(board, 'b')!, 'g2', 0, [], 'd')
+        expect(subIds(moved, 1)).toEqual(['b', 'd1']) // Index 0 : avant d1
+        expect(ids(moved, 0)).toEqual(['a', 'c'])
+    })
+
     it('clearDoneTasks : les faites et toutes les sous-tâches d\'une tâche faite', () => {
         const board = clearDoneTasks(makeSubBoard())
         expect(ids(board, 1)).toEqual([])

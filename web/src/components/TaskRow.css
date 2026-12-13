@@ -157,3 +157,9 @@
 .TaskRow.subtask {
     padding-left: 42px;
 }
+
+/* Glisser en cours : les tâches glissées iront dans les sous-tâches de cette ligne (9-3) */
+.TaskRow.drop-into {
+    background: var(--selected);
+    box-shadow: inset 3px 0 0 var(--accent);
+}

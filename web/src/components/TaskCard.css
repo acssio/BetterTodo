@@ -198,3 +198,9 @@
         opacity: 0.6;
     }
 }
+
+/* Glisser en cours : les tâches glissées iront dans les sous-tâches de cette carte (9-3) */
+.TaskCard.drop-into {
+    border-color: var(--accent);
+    background: var(--selected);
+}
