@@ -170,7 +170,7 @@ func (h *SyncHandler) Get(w http.ResponseWriter, r *http.Request) {
 		}
 		if result.Tasks, err = query(ctx, tx, scanTask,
 			taskSelect+` WHERE g.list_id IN (SELECT id FROM lists WHERE user_id = $1) AND t.updated_at > $2`+taskGroupBy+`
-			             ORDER BY t.position, t.created_at`, userID, since); err != nil {
+			             ORDER BY t.parent_id IS NOT NULL, t.position, t.created_at`, userID, since); err != nil {
 			return err
 		}
 		if result.UrgencyLevels, err = query(ctx, tx, scanUrgency,
