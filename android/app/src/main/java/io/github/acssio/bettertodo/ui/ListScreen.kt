@@ -3,6 +3,7 @@ package io.github.acssio.bettertodo.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -94,7 +96,24 @@ fun ListScreen(model: BoardModel, lists: List<TodoList>, folders: List<Folder>, 
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ListIconBox(list)
-                        Text(list.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // Toucher le nom = le renommer sur place (10-2)
+                        if (model.renamingList) {
+                            InlineNameField(
+                                list.name,
+                                style = LocalTextStyle.current.copy(fontWeight = FontWeight.SemiBold),
+                                onSave = { name -> model.renamingList = false; model.setListName(name) },
+                                onCancel = { model.renamingList = false },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            Text(
+                                list.name,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable(onClickLabel = "Renommer la liste") { model.renamingList = true },
+                            )
+                        }
                     }
                 },
                 actions = { ListMenu(model) },
@@ -197,18 +216,41 @@ private fun ColumnsView(model: BoardModel, groups: List<BoardGroup>, drag: TaskD
     }
 
     Column(Modifier.fillMaxSize()) {
-        PrimaryScrollableTabRow(
-            selectedTabIndex = pager.currentPage.coerceIn(0, groups.size - 1),
-            edgePadding = 12.dp,
-            containerColor = Palette.surface, // Onglets sur fond blanc, sous la barre grise (.board-tabs du site)
-            divider = { HorizontalDivider(color = Palette.border) },
-        ) {
-            groups.forEachIndexed { index, group ->
-                Tab(
-                    selected = index == pager.currentPage,
-                    onClick = { scope.launch { pager.animateScrollToPage(index) } },
-                    text = { GroupTitle(group, selected = index == pager.currentPage) },
+        // Renommer le groupe affiché (10-2) : le champ prend la place des onglets.
+        // Pas dans l'onglet : la barre d'onglets et le champ se disputaient le défilement, l'app tournait en boucle (bug testé)
+        val renaming = groups.firstOrNull { it.id == model.renamingGroupId }
+        if (renaming != null) {
+            Box(
+                Modifier.fillMaxWidth().height(48.dp).background(Palette.surface).padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                InlineNameField(
+                    renaming.name,
+                    style = LocalTextStyle.current.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
+                    onSave = { name -> model.renamingGroupId = null; model.renameGroup(renaming, name) },
+                    onCancel = { model.renamingGroupId = null },
+                    modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            HorizontalDivider(color = Palette.border)
+        } else {
+            PrimaryScrollableTabRow(
+                selectedTabIndex = pager.currentPage.coerceIn(0, groups.size - 1),
+                edgePadding = 12.dp,
+                containerColor = Palette.surface, // Onglets sur fond blanc, sous la barre grise (.board-tabs du site)
+                divider = { HorizontalDivider(color = Palette.border) },
+            ) {
+                groups.forEachIndexed { index, group ->
+                    // Toucher l'onglet du groupe déjà affiché = le renommer sur place (10-2)
+                    Tab(
+                        selected = index == pager.currentPage,
+                        onClick = {
+                            if (index == pager.settledPage) model.renamingGroupId = group.id
+                            else scope.launch { pager.animateScrollToPage(index) }
+                        },
+                        text = { GroupTitle(group, selected = index == pager.currentPage) },
+                    )
+                }
             }
         }
 
@@ -337,7 +379,20 @@ private fun LazyListScope.sectionItems(model: BoardModel, group: BoardGroup, dra
                 .padding(start = 16.dp, end = 4.dp, top = 8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { GroupTitle(group, selected = true) }
+                // Toucher le nom = le renommer sur place (10-2)
+                if (model.renamingGroupId == group.id) {
+                    InlineNameField(
+                        group.name,
+                        style = LocalTextStyle.current.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
+                        onSave = { name -> model.renamingGroupId = null; model.renameGroup(group, name) },
+                        onCancel = { model.renamingGroupId = null },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Box(Modifier.weight(1f).clickable(onClickLabel = "Renommer le groupe") { model.renamingGroupId = group.id }) {
+                        GroupTitle(group, selected = true)
+                    }
+                }
                 GroupMenu(group, model) // Renommer / supprimer le groupe
             }
         }

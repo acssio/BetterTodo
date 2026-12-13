@@ -1486,6 +1486,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
                             onNewGroup={() => this.setState({ addingGroupListId: board.list.id })}
                             onChangeView={view => this.onChangeView(board.list, view)}
                             onEditList={anchor => this.onEditList(board.list, anchor)}
+                            onRename={name => void this.updateList(board.list.id, { name })}
                             onToggleShowDone={() => this.onToggleShowDone(board.list)}
                             onClearDone={() => void this.onClearDone(board)}
                             onClosePane={this.canClosePane() ? () => this.closePane(index) : undefined}

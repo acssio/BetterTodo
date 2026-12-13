@@ -237,6 +237,10 @@ class BoardModel(
     /** Vue colonnes : le groupe affiché (le menu de la liste propose de le renommer / supprimer). */
     var shownGroupId by mutableStateOf<String?>(null)
 
+    /** Nom modifié sur place (10-2) : le titre de la liste, ou le groupe dont on touche le nom. */
+    var renamingList by mutableStateOf(false)
+    var renamingGroupId by mutableStateOf<String?>(null)
+
     /** Nombre de tâches que « Vider les tâches faites » supprime (sous-tâches d'une tâche faite comprises). */
     val doneCount: Int
         get() = board?.let { allTasksOf(it).size - allTasksOf(withoutDone(it)).size } ?: 0
@@ -346,7 +350,7 @@ class BoardModel(
         }
     }
 
-    private fun renameGroup(group: BoardGroup, name: String) {
+    fun renameGroup(group: BoardGroup, name: String) {
         if (name == group.name) return
         val before = board ?: return
         board = before.copy(groups = before.groups.map { if (it.id == group.id) it.copy(name = name) else it })
