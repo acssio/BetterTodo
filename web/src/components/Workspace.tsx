@@ -1158,6 +1158,54 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         if (fromOtherList) void this.refreshLists() // Compteurs des listes
     }
 
+    // --- Déposer des tâches sur une liste de la barre latérale (10-4) ------------
+
+    onTaskDropOnList = (listId: string): void => {
+        const drag = this.state.drag
+        this.setState({ drag: null })
+        if (drag) void this.moveTasksToList(drag.taskIds, listId)
+    }
+
+    /**
+     * Envoie des tâches à la fin du premier groupe d'une liste, affichée ou non.
+     * Le serveur range à la fin une tâche dont on change le groupe sans position ;
+     * une sous-tâche sort de son parent (parent_id null), une tâche normale emmène ses sous-tâches.
+     */
+    private async moveTasksToList(taskIds: string[], listId: string): Promise<void> {
+        const boards = this.boards()
+        const tasks = taskIds
+            .map(id => boardWithTask(boards, id))
+            .map((board, i) => (board ? findTask(board, taskIds[i]) : undefined))
+            .filter(task => task !== undefined)
+        if (tasks.length === 0) return
+
+        try {
+            // Premier groupe : pris dans le board s'il est affiché, sinon demandé au serveur
+            const target = boards.find(board => board.list.id === listId) ?? await api.getBoard(listId)
+            const groupId = target.groups[0]?.id
+            if (!groupId) {
+                await confirmDialog.inform(`La liste « ${target.list.name} » n'a aucun groupe : crée-en un d'abord.`)
+                return
+            }
+
+            // L'écran d'abord : les tâches quittent leur liste (la liste d'arrivée est rechargée ensuite)
+            const leaving = tasks.filter(task => boardWithTask(boards, task.id)?.list.id !== listId)
+            this.updateBoards(board => leaving.reduce((b, task) => deleteTaskAndSubtasks(b, task.id), board))
+
+            // Une requête après l'autre : chacune arrive à la fin, l'ordre est gardé
+            for (const task of tasks) {
+                const changes: TaskChanges = { group_id: groupId }
+                if (task.parent_id !== null) changes.parent_id = null
+                await api.updateTask(task.id, changes)
+            }
+        } catch (error) {
+            this.handleError(error)
+        }
+        this.setState({ selectedTaskIds: [] })
+        void this.reloadBoard()
+        void this.refreshLists() // Compteurs des listes
+    }
+
     createGroup = async (listId: string, name: string): Promise<void> => {
         try {
             const group = await api.createGroup(listId, name)
@@ -1625,6 +1673,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
                 onSelectList={this.onSelectList}
                 onListDragStart={this.onListDragStart}
                 onListDragEnd={this.onListDragEnd}
+                taskDragging={this.state.drag !== null}
+                onTaskDrop={this.onTaskDropOnList}
                 onToggleFolder={this.onToggleFolder}
                 onCreateList={this.onCreateList}
                 onCreateFolder={this.onCreateFolder}

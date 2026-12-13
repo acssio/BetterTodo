@@ -288,3 +288,9 @@
     z-index: 30;
     box-shadow: var(--shadow-pop);
 }
+
+/* Tâche glissée au-dessus d'une liste (10-4) : elle ira à la fin de son premier groupe */
+.sidebar-item.task-drop {
+    background: var(--drop-over);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
