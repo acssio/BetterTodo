@@ -8,7 +8,9 @@ import './GroupHeader.css'
 
 interface GroupHeaderProps {
     group: BoardGroup
+    listId: string
     actions: TaskViewActions
+    draggable: boolean // Ordinateur : l'en-tête se glisse pour déplacer le groupe (10-3). Pas en mode mobile
 }
 
 class GroupHeaderState {
@@ -18,12 +20,19 @@ class GroupHeaderState {
 
 /**
  * En-tête d'un groupe (colonne ou section) : nom, nombre de tâches, menu « … » (renommer, supprimer).
- * Un clic sur le nom le renomme sur place.
+ * Un clic sur le nom le renomme sur place. Sur ordinateur, on glisse l'en-tête pour déplacer le groupe.
  */
 export class GroupHeader extends React.Component<GroupHeaderProps, GroupHeaderState> {
     constructor(props: GroupHeaderProps) {
         super(props)
         this.state = new GroupHeaderState()
+    }
+
+    onDragStart = (event: React.DragEvent<HTMLDivElement>): void => {
+        event.stopPropagation()
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('text/plain', this.props.group.name) // Firefox ne glisse rien sans donnée
+        this.props.actions.startGroupDrag(this.props.group, this.props.listId)
     }
 
     render(): React.ReactNode {
@@ -47,7 +56,12 @@ export class GroupHeader extends React.Component<GroupHeaderProps, GroupHeaderSt
         }
 
         return (
-            <div className="GroupHeader">
+            <div
+                className={this.props.draggable ? 'GroupHeader draggable' : 'GroupHeader'}
+                draggable={this.props.draggable}
+                onDragStart={this.onDragStart}
+                onDragEnd={() => actions.endGroupDrag()}
+            >
                 <span className="group-name" title={`${group.name} · cliquer pour renommer`} onClick={() => this.setState({ renaming: true })}>{group.name}</span>
                 <span className="group-count">{group.tasks.length}</span>
                 <div className="menu-anchor">

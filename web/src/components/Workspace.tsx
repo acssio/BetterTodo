@@ -13,6 +13,7 @@ import {
 import { todayIso } from '../utils/dates'
 import { readCollapsed, toggleCollapsed, writeCollapsed } from '../utils/collapsed'
 import { AUTO_SCROLL, autoScrollSpeed, computeDropPlace, sideEdge, type DragState, type DropTarget } from '../utils/dragDrop'
+import { groupDropPosition, moveGroupTo, type GroupDrag } from '../utils/groupOrder'
 import { detectMobileLayout } from '../utils/mobileLayout'
 import { selectRange } from '../utils/selection'
 import { customSmartId, isBuiltInSmart, isSmart, smartSections, SMART_TODAY } from '../utils/smartLists'
@@ -112,6 +113,7 @@ class WorkspaceState {
     taskMenu: TaskMenu | null = null       // Menu du clic droit ouvert sur une tâche
     editingList: OpenPopover | null = null // Overlay « Modifier une liste »
     drag: DragState | null = null          // Glisser-déposer d'une tâche en cours
+    groupDrag: GroupDrag | null = null     // Groupe glissé par son en-tête (10-3)
     collapsedIds: string[] = readCollapsed() // Tâches aux sous-tâches repliées (par appareil, utils/collapsed.ts)
     listDrag: string | null = null         // Liste glissée depuis la barre latérale
     dropPane: number | null = null         // Moitié survolée pendant ce glisser
@@ -1156,6 +1158,54 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         if (fromOtherList) void this.refreshLists() // Compteurs des listes
     }
 
+    // --- Déposer des tâches sur une liste de la barre latérale (10-4) ------------
+
+    onTaskDropOnList = (listId: string): void => {
+        const drag = this.state.drag
+        this.setState({ drag: null })
+        if (drag) void this.moveTasksToList(drag.taskIds, listId)
+    }
+
+    /**
+     * Envoie des tâches à la fin du premier groupe d'une liste, affichée ou non.
+     * Le serveur range à la fin une tâche dont on change le groupe sans position ;
+     * une sous-tâche sort de son parent (parent_id null), une tâche normale emmène ses sous-tâches.
+     */
+    private async moveTasksToList(taskIds: string[], listId: string): Promise<void> {
+        const boards = this.boards()
+        const tasks = taskIds
+            .map(id => boardWithTask(boards, id))
+            .map((board, i) => (board ? findTask(board, taskIds[i]) : undefined))
+            .filter(task => task !== undefined)
+        if (tasks.length === 0) return
+
+        try {
+            // Premier groupe : pris dans le board s'il est affiché, sinon demandé au serveur
+            const target = boards.find(board => board.list.id === listId) ?? await api.getBoard(listId)
+            const groupId = target.groups[0]?.id
+            if (!groupId) {
+                await confirmDialog.inform(`La liste « ${target.list.name} » n'a aucun groupe : crée-en un d'abord.`)
+                return
+            }
+
+            // L'écran d'abord : les tâches quittent leur liste (la liste d'arrivée est rechargée ensuite)
+            const leaving = tasks.filter(task => boardWithTask(boards, task.id)?.list.id !== listId)
+            this.updateBoards(board => leaving.reduce((b, task) => deleteTaskAndSubtasks(b, task.id), board))
+
+            // Une requête après l'autre : chacune arrive à la fin, l'ordre est gardé
+            for (const task of tasks) {
+                const changes: TaskChanges = { group_id: groupId }
+                if (task.parent_id !== null) changes.parent_id = null
+                await api.updateTask(task.id, changes)
+            }
+        } catch (error) {
+            this.handleError(error)
+        }
+        this.setState({ selectedTaskIds: [] })
+        void this.reloadBoard()
+        void this.refreshLists() // Compteurs des listes
+    }
+
     createGroup = async (listId: string, name: string): Promise<void> => {
         try {
             const group = await api.createGroup(listId, name)
@@ -1174,6 +1224,53 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         }))
         try {
             await api.renameGroup(groupId, name)
+        } catch (error) {
+            this.handleError(error)
+            void this.reloadBoard()
+        }
+    }
+
+    // --- Déplacer un groupe (10-3) ------------------------------------------------
+    //
+    // On glisse l'en-tête du groupe (glisser-déposer HTML5, ordinateur seulement) ; TaskDropZone
+    // dit quel groupe est survolé et de quel côté (setGroupDropTarget), dropGroup le range.
+
+    startGroupDrag = (group: BoardGroup, listId: string): void => {
+        // setTimeout : laisse le navigateur faire sa « photo » de l'en-tête avant d'estomper le groupe
+        window.setTimeout(() => this.setState({ groupDrag: { groupId: group.id, listId, overId: null, after: false }, openTask: null }), 0)
+    }
+
+    setGroupDropTarget = (overId: string, after: boolean): void => {
+        this.setState(state => {
+            if (!state.groupDrag) return null
+            const target = overId === state.groupDrag.groupId ? null : overId // Sur lui-même : pas de trait
+            return { groupDrag: { ...state.groupDrag, overId: target, after } }
+        })
+    }
+
+    endGroupDrag = (): void => {
+        this.setState({ groupDrag: null })
+    }
+
+    dropGroup = (): void => {
+        const drag = this.state.groupDrag
+        this.setState({ groupDrag: null })
+        if (!drag || drag.overId === null) return
+
+        const board = this.state.panes.map(pane => pane.board).find(b => b?.list.id === drag.listId)
+        if (!board) return
+        const ids = board.groups.map(group => group.id)
+        const position = groupDropPosition(ids, drag.groupId, drag.overId, drag.after)
+        if (position !== ids.indexOf(drag.groupId)) void this.moveGroup(drag.groupId, position)
+    }
+
+    /** Optimiste : l'écran d'abord (toutes les moitiés), puis le serveur. */
+    private async moveGroup(groupId: string, position: number): Promise<void> {
+        this.updateBoards(board => (
+            board.groups.some(group => group.id === groupId) ? { ...board, groups: moveGroupTo(board.groups, groupId, position) } : board
+        ))
+        try {
+            await api.moveGroup(groupId, position)
         } catch (error) {
             this.handleError(error)
             void this.reloadBoard()
@@ -1576,6 +1673,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
                 onSelectList={this.onSelectList}
                 onListDragStart={this.onListDragStart}
                 onListDragEnd={this.onListDragEnd}
+                taskDragging={this.state.drag !== null}
+                onTaskDrop={this.onTaskDropOnList}
                 onToggleFolder={this.onToggleFolder}
                 onCreateList={this.onCreateList}
                 onCreateFolder={this.onCreateFolder}
@@ -1623,6 +1722,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
             selectedTaskIds: this.state.selectedTaskIds,
             menuTaskId: this.state.taskMenu?.task.id ?? null,
             drag: this.state.drag,
+            groupDrag: this.state.groupDrag,
             collapsedIds: this.state.collapsedIds,
             addingGroup: this.state.addingGroupListId === board.list.id,
             onAddingGroupDone: () => this.setState({ addingGroupListId: null }),

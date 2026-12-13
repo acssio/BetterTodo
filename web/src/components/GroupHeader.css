@@ -48,3 +48,8 @@
         font-size: 16px;
     }
 }
+
+/* Ordinateur : l'en-tête se glisse pour déplacer le groupe (10-3) */
+.GroupHeader.draggable {
+    cursor: grab;
+}

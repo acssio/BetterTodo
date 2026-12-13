@@ -106,6 +106,23 @@ class LocalApiTest {
         api.board(listId).groups.first { it.id == groupId }.tasks.map { it.title }
 
     @Test
+    fun deplacerDesGroupes() = runBlocking {
+        val list = api.createList("Liste", null)
+        api.createGroup(list.id, "B")
+        val c = api.createGroup(list.id, "C")
+        val names = suspend { api.board(list.id).groups.map { it.name } }
+        assertEquals(listOf("Tâches", "B", "C"), names())
+
+        // Position = place finale, comptée sans le groupe (comme le serveur)
+        api.moveGroup(c.id, 0)
+        assertEquals(listOf("C", "Tâches", "B"), names())
+        assertEquals(listOf(0, 1, 2), api.board(list.id).groups.map { it.position })
+        api.moveGroup(c.id, 99) // Trop loin : à la fin
+        assertEquals(listOf("Tâches", "B", "C"), names())
+        expectError(404) { api.moveGroup("inconnu", 0) }
+    }
+
+    @Test
     fun pasDHeureSansDate() = runBlocking {
         val group = api.board(api.createList("Liste", null).id).groups.first().id
         val task = api.createTask(group, "Tâche")

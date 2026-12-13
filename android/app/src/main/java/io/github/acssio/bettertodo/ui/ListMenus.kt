@@ -60,7 +60,7 @@ import io.github.acssio.bettertodo.ui.theme.Palette
 
 /**
  * Menu « … » de l'en-tête d'une liste (comme le menu « Options de la liste » du site).
- * En vue colonnes, il propose aussi de renommer / supprimer le groupe affiché.
+ * En vue colonnes, il propose aussi de renommer / déplacer / supprimer le groupe affiché.
  */
 @Composable
 fun ListMenu(model: BoardModel) {
@@ -90,6 +90,13 @@ fun ListMenu(model: BoardModel) {
             MenuItem("Nouveau groupe", R.drawable.lucide_ic_plus) { open = false; model.askNewGroup() }
             if (shownGroup != null) {
                 MenuItem("Renommer « ${shownGroup.name} »", R.drawable.lucide_ic_pencil) { open = false; model.askRenameGroup(shownGroup) }
+                // Déplacer le groupe affiché (10-3) : seulement s'il peut bouger de ce côté
+                if (model.canMoveGroup(shownGroup, -1)) {
+                    MenuItem("Déplacer à gauche", R.drawable.lucide_ic_arrow_left) { open = false; model.moveGroup(shownGroup, -1) }
+                }
+                if (model.canMoveGroup(shownGroup, 1)) {
+                    MenuItem("Déplacer à droite", R.drawable.lucide_ic_arrow_right) { open = false; model.moveGroup(shownGroup, 1) }
+                }
                 MenuItem("Supprimer « ${shownGroup.name} »", R.drawable.lucide_ic_trash_2, danger = true) { open = false; model.askDeleteGroup(shownGroup) }
             }
         }
@@ -106,6 +113,13 @@ fun GroupMenu(group: BoardGroup, model: BoardModel) {
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MenuItem("Renommer", R.drawable.lucide_ic_pencil) { open = false; model.askRenameGroup(group) }
+            // Déplacer le groupe (10-3) : seulement s'il peut bouger de ce côté
+            if (model.canMoveGroup(group, -1)) {
+                MenuItem("Monter", R.drawable.lucide_ic_arrow_up) { open = false; model.moveGroup(group, -1) }
+            }
+            if (model.canMoveGroup(group, 1)) {
+                MenuItem("Descendre", R.drawable.lucide_ic_arrow_down) { open = false; model.moveGroup(group, 1) }
+            }
             MenuItem("Supprimer le groupe", R.drawable.lucide_ic_trash_2, danger = true) { open = false; model.askDeleteGroup(group) }
         }
     }

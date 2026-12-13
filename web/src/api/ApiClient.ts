@@ -149,6 +149,11 @@ export class ApiClient {
         return this.request('PATCH', `/groups/${groupId}`, { name })
     }
 
+    /** Déplace un groupe dans sa liste : position comptée sans lui (ordering.move du serveur). */
+    moveGroup(groupId: string, position: number): Promise<Group> {
+        return this.request('PATCH', `/groups/${groupId}`, { position })
+    }
+
     deleteGroup(groupId: string): Promise<void> {
         return this.request('DELETE', `/groups/${groupId}`)
     }

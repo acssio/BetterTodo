@@ -363,6 +363,32 @@ class BoardModel(
         }
     }
 
+    /** Le groupe peut-il bouger d'un cran (-1 = vers le début, +1 = vers la fin) ? */
+    fun canMoveGroup(group: BoardGroup, delta: Int): Boolean {
+        val groups = board?.groups ?: return false
+        return groups.indexOfFirst { it.id == group.id } + delta in groups.indices
+    }
+
+    /**
+     * Déplace un groupe d'un cran dans sa liste (10-3, flèches du menu). Optimiste : l'écran d'abord.
+     * La position envoyée est la place finale, comptée sans lui (Ordering.move / ordering.move du serveur).
+     */
+    fun moveGroup(group: BoardGroup, delta: Int) {
+        val before = board ?: return
+        val index = before.groups.indexOfFirst { it.id == group.id }
+        val target = index + delta
+        if (index < 0 || target !in before.groups.indices) return
+        val groups = before.groups.toMutableList().apply { add(target, removeAt(index)) }
+        board = before.copy(groups = groups)
+        scope.launch {
+            try {
+                api.moveGroup(group.id, target)
+            } catch (e: ApiError) {
+                handleFailure(e) { board = before }
+            }
+        }
+    }
+
     private fun deleteGroup(group: BoardGroup) {
         val before = board ?: return
         board = before.copy(groups = before.groups.filter { it.id != group.id })

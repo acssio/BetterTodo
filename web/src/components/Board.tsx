@@ -198,10 +198,13 @@ export class Board extends React.Component<TaskViewProps, BoardState> {
                             key={group.id}
                             className="board-column"
                             groupId={group.id}
+                            listId={board.list.id}
+                            groupDrag={this.props.groupDrag}
+                            groupAxis="x"
                             tasks={group.tasks}
                             drag={drag}
                             actions={actions}
-                            header={<GroupHeader group={group} actions={actions} />}
+                            header={<GroupHeader group={group} listId={board.list.id} actions={actions} draggable={!this.props.mobile} />}
                             footer={<AddTask groupId={group.id} actions={actions} />}
                             renderTask={(task, dragging) => this.renderTask(group, task, dragging)}
                         />

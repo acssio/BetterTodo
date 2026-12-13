@@ -16,3 +16,24 @@
 .SectionsView .drop-indicator.drop-subtask {
     margin-left: 42px;
 }
+
+/* Groupe glissé par son en-tête (10-3) : estompé, et trait bleu sur le bord où il ira */
+.group-dragging {
+    opacity: 0.4;
+}
+
+.board-column.group-drop-before {
+    box-shadow: -6px 0 0 -3px var(--accent);
+}
+
+.board-column.group-drop-after {
+    box-shadow: 6px 0 0 -3px var(--accent);
+}
+
+.section.group-drop-before {
+    box-shadow: 0 -6px 0 -3px var(--accent);
+}
+
+.section.group-drop-after {
+    box-shadow: 0 6px 0 -3px var(--accent);
+}

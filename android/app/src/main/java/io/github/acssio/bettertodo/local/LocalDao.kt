@@ -90,6 +90,9 @@ interface LocalDao {
     @Query("SELECT * FROM task_groups WHERE id = :id")
     suspend fun group(id: String): GroupEntity?
 
+    @Query("UPDATE task_groups SET position = :position WHERE id = :id")
+    suspend fun setGroupPosition(id: String, position: Int)
+
     @Insert
     suspend fun insertGroup(group: GroupEntity)
 

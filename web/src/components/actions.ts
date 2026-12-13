@@ -1,5 +1,6 @@
 import type { Board, BoardGroup, Task, UrgencyLevel } from '../api/types'
 import type { DragState, DropTarget } from '../utils/dragDrop'
+import type { GroupDrag } from '../utils/groupOrder'
 
 /**
  * Ce que les vues d'une liste (colonnes, sections) demandent à Workspace.
@@ -31,6 +32,12 @@ export interface TaskViewActions {
     touchDragStart(task: Task, x: number, y: number): void
     touchDragMove(x: number, y: number): void
     touchDragEnd(drop: boolean): void
+
+    // Déplacer un groupe (10-3) : on glisse son en-tête avant / après un autre groupe
+    startGroupDrag(group: BoardGroup, listId: string): void
+    setGroupDropTarget(overId: string, after: boolean): void
+    dropGroup(): void
+    endGroupDrag(): void
 }
 
 /** Props communes à la vue colonnes (Board) et à la vue sections (SectionsView). */
@@ -42,6 +49,7 @@ export interface TaskViewProps {
     selectedTaskIds: string[] // Tâches sélectionnées
     menuTaskId: string | null // Tâche dont le menu du clic droit est ouvert
     drag: DragState | null    // Glisser-déposer en cours
+    groupDrag: GroupDrag | null // Groupe glissé par son en-tête (10-3)
     collapsedIds: string[]    // Tâches dont les sous-tâches sont repliées (par appareil, 9-6)
     addingGroup: boolean      // Champ « nouveau groupe » affiché (bouton de l'en-tête)
     onAddingGroupDone: () => void

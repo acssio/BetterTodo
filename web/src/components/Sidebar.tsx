@@ -27,6 +27,8 @@ interface SidebarProps {
     onSelectList: (listId: string, toSide: boolean) => void // toSide : Cmd/Ctrl+clic → ouvrir à côté
     onListDragStart: (listId: string) => void                // Glisser une liste vers la zone principale
     onListDragEnd: () => void
+    taskDragging: boolean                   // Une tâche est glissée : les listes acceptent le dépôt (10-4)
+    onTaskDrop: (listId: string) => void    // Tâche(s) déposée(s) sur une liste : fin de son premier groupe
     onToggleFolder: (folder: Folder) => void
     onCreateList: (name: string, folderId: string | null) => Promise<void>
     onCreateFolder: (name: string) => Promise<void>
@@ -48,6 +50,7 @@ class SidebarState {
     adding: Adding = null
     folderMenuId: string | null = null // Groupe de listes dont le menu « … » est ouvert
     renamingFolderId: string | null = null
+    taskDropListId: string | null = null // Liste survolée par une tâche glissée (fond bleu)
 }
 
 /**
@@ -56,6 +59,9 @@ class SidebarState {
  *
  * En mode compact (classe CSS "compact"), les textes sont cachés : il reste les icônes,
  * avec le nom en info-bulle. Pour ajouter une liste, on repasse d'abord en mode normal.
+ *
+ * Une tâche glissée depuis une liste peut être déposée sur une liste (10-4) : elle va
+ * à la fin du premier groupe de cette liste. Pas sur les listes intelligentes.
  */
 export class Sidebar extends React.Component<SidebarProps, SidebarState> {
     constructor(props: SidebarProps) {
@@ -311,16 +317,42 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
      * Une liste : icône, nom, nombre de tâches à faire (nom en info-bulle en mode compact).
      * Au survol, un crayon remplace le nombre : il ouvre « Modifier la liste ».
      */
+    // --- Déposer une tâche sur une liste (10-4) ---------------------------------
+
+    private onTaskDragOver(event: React.DragEvent<HTMLElement>, listId: string): void {
+        if (!this.props.taskDragging) return // Une liste glissée, un fichier… : pas pour ici
+        event.preventDefault()               // Sans ça, le navigateur refuse le dépôt
+        event.dataTransfer.dropEffect = 'move'
+        if (this.state.taskDropListId !== listId) this.setState({ taskDropListId: listId })
+    }
+
+    private onTaskDragLeave(event: React.DragEvent<HTMLElement>, listId: string): void {
+        // dragleave arrive aussi en passant sur l'icône ou le nom : on ne réagit qu'en sortant vraiment
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        if (this.state.taskDropListId === listId) this.setState({ taskDropListId: null })
+    }
+
+    private onTaskDropped(event: React.DragEvent<HTMLElement>, listId: string): void {
+        if (!this.props.taskDragging) return
+        event.preventDefault()
+        this.setState({ taskDropListId: null })
+        this.props.onTaskDrop(listId)
+    }
+
     private renderList(list: TodoList, indented: boolean): React.ReactNode {
         const classes = ['sidebar-item']
         if (indented) classes.push('indented')
         if (list.id === this.props.selectedListId) classes.push('active')
         if (list.id === this.props.secondaryListId) classes.push('open-side')
+        if (this.props.taskDragging && list.id === this.state.taskDropListId) classes.push('task-drop')
 
         return (
             <div key={list.id} className="sidebar-row">
                 <button
                     className={classes.join(' ')}
+                    onDragOver={event => this.onTaskDragOver(event, list.id)}
+                    onDragLeave={event => this.onTaskDragLeave(event, list.id)}
+                    onDrop={event => this.onTaskDropped(event, list.id)}
                     title={this.props.compact ? list.name : 'Cmd+clic ou glisser à droite : ouvrir à côté'}
                     draggable
                     onClick={event => this.props.onSelectList(list.id, event.metaKey || event.ctrlKey)}
