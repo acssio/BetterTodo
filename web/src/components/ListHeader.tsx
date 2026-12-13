@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { ChevronLeft, Columns3, Ellipsis, Eye, EyeOff, Pencil, Plus, Rows2, Search, Trash2, X } from 'lucide-react'
 import type { ListView, TodoList } from '../api/types'
+import { InlineInput } from './InlineInput'
 import { ListIcon } from './ListIcon'
 import { Menu } from './Menu'
 import './ListHeader.css'
@@ -12,6 +13,7 @@ interface ListHeaderProps {
     doneTasks: number // Tâches faites dans la liste (visibles ou non)
     onChangeView: (view: ListView) => void
     onEditList: (anchor: DOMRect) => void
+    onRename: (name: string) => void // Nom changé sur place (clic sur le nom)
     onToggleShowDone: () => void
     onClearDone: () => void
     onClosePane?: () => void // Seulement en vue scindée : ferme cette moitié
@@ -20,11 +22,13 @@ interface ListHeaderProps {
 
 class ListHeaderState {
     menuOpen: boolean = false
+    renaming: boolean = false // Le nom est remplacé par un champ
 }
 
 /**
  * En-tête de la liste affichée : icône, nom, nombre de tâches, et les outils.
- * La recherche arrivera plus tard. Un clic sur l'icône ouvre « Modifier la liste ».
+ * La recherche arrivera plus tard. Un clic sur l'icône ouvre « Modifier la liste »,
+ * un clic sur le nom le renomme sur place.
  *
  * Quand la place manque (voir ListHeader.css), la recherche disparaît, puis les
  * boutons n'affichent plus que leur icône : les textes sont dans des <span className="btn-label">.
@@ -60,7 +64,20 @@ export class ListHeader extends React.Component<ListHeaderProps, ListHeaderState
                     <ListIcon icon={list.icon} color={list.color} size={18} boxed />
                 </button>
                 <div className="header-title">
-                    <h1 title={list.name}>{list.name}</h1>
+                    {this.state.renaming
+                        ? (
+                            <InlineInput
+                                className="header-name-input"
+                                placeholder="Nom de la liste"
+                                initialValue={list.name}
+                                onSubmit={name => {
+                                    this.setState({ renaming: false })
+                                    this.props.onRename(name)
+                                }}
+                                onCancel={() => this.setState({ renaming: false })}
+                            />
+                        )
+                        : <h1 title={`${list.name} · cliquer pour renommer`} onClick={() => this.setState({ renaming: true })}>{list.name}</h1>}
                     <span>{openTasks} {taskWord}</span>
                 </div>
 

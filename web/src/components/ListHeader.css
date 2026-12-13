@@ -185,3 +185,22 @@
 .Workspace.mobile .header-views button {
     padding: 7px 9px;
 }
+
+/* Nom de la liste : un clic le renomme sur place */
+.header-title h1 {
+    cursor: text;
+}
+
+.header-title h1:hover {
+    text-decoration: underline dotted var(--faint);
+    text-underline-offset: 4px;
+}
+
+/* Champ qui remplace le nom : même taille de texte */
+.InlineInput.header-name-input {
+    height: 28px;
+    padding: 0 6px;
+    margin-left: -7px; /* Le texte reste à la place du nom (padding + bordure) */
+    font-size: 18px;
+    font-weight: 700;
+}

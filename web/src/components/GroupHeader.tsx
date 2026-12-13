@@ -16,7 +16,10 @@ class GroupHeaderState {
     renaming: boolean = false
 }
 
-/** En-tête d'un groupe (colonne ou section) : nom, nombre de tâches, menu « … » (renommer, supprimer). */
+/**
+ * En-tête d'un groupe (colonne ou section) : nom, nombre de tâches, menu « … » (renommer, supprimer).
+ * Un clic sur le nom le renomme sur place.
+ */
 export class GroupHeader extends React.Component<GroupHeaderProps, GroupHeaderState> {
     constructor(props: GroupHeaderProps) {
         super(props)
@@ -30,6 +33,7 @@ export class GroupHeader extends React.Component<GroupHeaderProps, GroupHeaderSt
             return (
                 <div className="GroupHeader">
                     <InlineInput
+                        className="group-name-input"
                         placeholder="Nom du groupe"
                         initialValue={group.name}
                         onSubmit={async name => {
@@ -44,7 +48,7 @@ export class GroupHeader extends React.Component<GroupHeaderProps, GroupHeaderSt
 
         return (
             <div className="GroupHeader">
-                <span className="group-name">{group.name}</span>
+                <span className="group-name" title={`${group.name} · cliquer pour renommer`} onClick={() => this.setState({ renaming: true })}>{group.name}</span>
                 <span className="group-count">{group.tasks.length}</span>
                 <div className="menu-anchor">
                     <button className="icon-btn" title="Options du groupe" onClick={() => this.setState({ menuOpen: true })}>

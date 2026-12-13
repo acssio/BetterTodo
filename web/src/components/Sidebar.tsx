@@ -87,7 +87,12 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
                 <div className="sidebar-brand">
                     <span className="sidebar-logo"><Check size={14} strokeWidth={3} /></span>
                     <span className="sidebar-brand-name">BetterTodo</span>
-                    {!compact && (
+                    {/* Réduire / agrandir : toujours à côté du logo (en mode icônes, juste dessous) */}
+                    {compact ? (
+                        <button className="icon-btn" title="Agrandir la barre" onClick={this.props.onExpand}>
+                            <PanelLeftOpen size={16} />
+                        </button>
+                    ) : (
                         <button className="icon-btn" title="Réduire la barre (icônes seules)" onClick={this.props.onCollapse}>
                             <PanelLeftClose size={16} />
                         </button>
@@ -101,11 +106,7 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
                 </nav>
 
                 {compact ? (
-                    <div className="sidebar-label">
-                        <button className="icon-btn" title="Agrandir la barre" onClick={this.props.onExpand}>
-                            <PanelLeftOpen size={16} />
-                        </button>
-                    </div>
+                    <div className="sidebar-label" /> // Mode icônes : pas de titre « Listes », juste l'espace
                 ) : (
                     <div className="sidebar-label">
                         <span>Listes</span>
