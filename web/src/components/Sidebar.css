@@ -356,3 +356,22 @@
 .side-dragging {
     opacity: 0.4;
 }
+
+/* Le vide sous la dernière liste : y déposer = tout en bas du premier niveau (13-3) */
+.sidebar-end-drop {
+    position: relative;
+    flex: 1;
+    min-height: 24px;
+}
+
+.sidebar-end-drop.end-drop::before {
+    content: '';
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    top: -2.5px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+}

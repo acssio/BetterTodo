@@ -9,6 +9,7 @@ import { ListIcon } from './ListIcon'
 import { Menu } from './Menu'
 import { SMART_INFO } from './smartInfo'
 import './MobileHome.css'
+import { topLevel } from '../utils/sidebarOrder'
 
 interface MobileHomeProps {
     user: User
@@ -59,7 +60,6 @@ export class MobileHome extends React.Component<MobileHomeProps, MobileHomeState
     render(): React.ReactNode {
         const { folders, lists, user } = this.props
         const { adding } = this.state
-        const ungrouped = lists.filter(list => list.folder_id === null)
 
         return (
             <div className="MobileHome">
@@ -93,6 +93,14 @@ export class MobileHome extends React.Component<MobileHomeProps, MobileHomeState
                         <div className="mhome-label">Listes</div>
 
                         <nav className="mhome-lists">
+                            {/* Premier niveau (13-3) : listes hors groupe et groupes de listes dans un seul ordre */}
+                            {topLevel(lists, folders).map(top => (top.kind === 'list'
+                                ? this.renderList(top.item)
+                                : this.renderFolder(top.item, lists.filter(list => list.folder_id === top.item.id))
+                            ))}
+
+                            {/* Un nouvel élément va à la fin du premier niveau : son champ est là */}
+                            {adding?.kind === 'list' && adding.folderId === null && this.renderNewList(null)}
                             {adding?.kind === 'folder' && (
                                 <div className="mhome-adding">
                                     <InlineInput
@@ -105,11 +113,6 @@ export class MobileHome extends React.Component<MobileHomeProps, MobileHomeState
                                     />
                                 </div>
                             )}
-
-                            {ungrouped.map(list => this.renderList(list))}
-                            {adding?.kind === 'list' && adding.folderId === null && this.renderNewList(null)}
-
-                            {folders.map(folder => this.renderFolder(folder, lists.filter(list => list.folder_id === folder.id)))}
 
                             {lists.length === 0 && adding === null && (
                                 <p className="mhome-empty">Aucune liste : touche + en haut pour en créer une.</p>
