@@ -2,8 +2,9 @@ package io.github.acssio.bettertodo
 
 import io.github.acssio.bettertodo.api.Folder
 import io.github.acssio.bettertodo.api.TodoList
+import io.github.acssio.bettertodo.ui.HomeLists
+import io.github.acssio.bettertodo.ui.HomeOrder
 import io.github.acssio.bettertodo.ui.deleteFolderMessage
-import io.github.acssio.bettertodo.ui.withoutFolder
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -13,7 +14,8 @@ class HomeTest {
     @Test
     fun supprimerUnGroupeDeListesGardeSesListes() {
         val lists = listOf(list("a", "f1"), list("b", "f2"), list("c", null))
-        assertEquals(listOf(null, "f2", null), withoutFolder(lists, "f1").map { it.folderId })
+        val folders = listOf(Folder("f1", "f1", 1), Folder("f2", "f2", 2))
+        assertEquals(listOf(null, "f2", null), HomeOrder.deleteFolder(HomeLists(lists, folders), "f1").lists.map { it.folderId })
     }
 
     @Test

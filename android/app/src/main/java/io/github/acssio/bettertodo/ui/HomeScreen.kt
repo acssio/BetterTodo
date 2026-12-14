@@ -108,11 +108,6 @@ sealed class HomeDialog {
     data class RenameFolder(val folder: Folder) : HomeDialog()
 }
 
-/** Les listes après la suppression du groupe de listes folderId : les siennes passent hors groupe. */
-fun withoutFolder(lists: List<TodoList>, folderId: String): List<TodoList> {
-    return lists.map { if (it.folderId == folderId) it.copy(folderId = null) else it }
-}
-
 /** Texte de la confirmation de suppression d'un groupe de listes. */
 fun deleteFolderMessage(folder: Folder): String {
     return "« ${folder.name} » sera supprimé. Ses listes sont gardées, hors groupe."
@@ -289,26 +284,31 @@ class HomeViewModel(
 
     // --- Ordre des listes et des groupes de listes (11-4) ----------------------------
 
-    fun canMoveList(list: TodoList, delta: Int): Boolean = HomeOrder.canMove(lists, list, delta)
+    fun canMoveList(list: TodoList, delta: Int): Boolean = HomeOrder.canMove(lists, folders, list.id, delta)
 
-    /** Monter / descendre une liste d'un cran dans son groupe de listes. */
+    /**
+     * Monter / descendre une liste d'un cran : dans son groupe de listes, ou au premier niveau
+     * (hors groupe, elle passe par-dessus les groupes de listes, 13-4).
+     */
     fun moveList(list: TodoList, delta: Int) {
-        val siblings = HomeOrder.siblings(lists, list.folderId)
-        val target = siblings.indexOfFirst { it.id == list.id } + delta
-        if (target !in siblings.indices) return
+        if (!canMoveList(list, delta)) return
+        val target = HomeOrder.index(lists, folders, list.id) + delta
         placeList(list, list.folderId, target, ListChanges().position(target))
     }
 
     /** Mettre une liste dans un groupe de listes (null = hors groupe) : à la fin, comme le serveur. */
     fun moveListToFolder(list: TodoList, folderId: String?) {
         if (folderId == list.folderId) return
-        val end = HomeOrder.siblings(lists, folderId).size
+        // Hors groupe : à la fin du premier niveau (13-2) ; sinon à la fin du groupe de listes
+        val end = if (folderId == null) HomeOrder.topLevel(lists, folders).size else HomeOrder.siblings(lists, folderId).size
         placeList(list, folderId, end, ListChanges().folderId(folderId))
     }
 
     /** Optimiste : l'écran d'abord, puis l'API (en cas d'erreur, tout est relu). */
     private fun placeList(list: TodoList, folderId: String?, position: Int, changes: ListChanges) {
-        lists = HomeOrder.moveList(lists, list.id, folderId, position)
+        val placed = HomeOrder.moveList(HomeLists(lists, folders), list.id, folderId, position)
+        lists = placed.lists
+        folders = placed.folders
         viewModelScope.launch {
             try {
                 api.updateList(list.id, changes)
@@ -318,16 +318,15 @@ class HomeViewModel(
         }
     }
 
-    fun canMoveFolder(folder: Folder, delta: Int): Boolean {
-        return folders.indexOfFirst { it.id == folder.id } + delta in folders.indices
-    }
+    fun canMoveFolder(folder: Folder, delta: Int): Boolean = HomeOrder.canMove(lists, folders, folder.id, delta)
 
-    /** Monter / descendre un groupe de listes d'un cran. */
+    /** Monter / descendre un groupe de listes d'un cran au premier niveau (aussi par-dessus une liste hors groupe, 13-4). */
     fun moveFolder(folder: Folder, delta: Int) {
-        val index = folders.indexOfFirst { it.id == folder.id }
-        val target = index + delta
-        if (index < 0 || target !in folders.indices) return
-        folders = folders.toMutableList().apply { add(target, removeAt(index)) }
+        if (!canMoveFolder(folder, delta)) return
+        val target = HomeOrder.index(lists, folders, folder.id) + delta
+        val placed = HomeOrder.moveTop(HomeLists(lists, folders), folder.id, target)
+        lists = placed.lists
+        folders = placed.folders
         viewModelScope.launch {
             try {
                 api.moveFolder(folder.id, target)
@@ -345,12 +344,13 @@ class HomeViewModel(
         folderToDelete = null
     }
 
-    /** Après confirmation : l'écran d'abord (ses listes passent hors groupe), puis le serveur. */
+    /** Après confirmation : l'écran d'abord (ses listes passent hors groupe, à sa place), puis le serveur. */
     fun confirmDeleteFolder() {
         val folder = folderToDelete ?: return
         folderToDelete = null
-        folders = folders.filter { it.id != folder.id }
-        lists = withoutFolder(lists, folder.id)
+        val next = HomeOrder.deleteFolder(HomeLists(lists, folders), folder.id)
+        lists = next.lists
+        folders = next.folders
         viewModelScope.launch {
             try {
                 api.deleteFolder(folder.id)
@@ -400,9 +400,9 @@ class HomeViewModel(
         syncFirst(smart)
     }
 
-    /** Les listes dans l'ordre de l'accueil : hors groupe, puis groupe de listes par groupe de listes. */
+    /** Les listes dans l'ordre de l'accueil (premier niveau commun, 13-4). */
     val orderedLists: List<TodoList>
-        get() = lists.filter { it.folderId == null } + folders.flatMap { folder -> lists.filter { it.folderId == folder.id } }
+        get() = HomeOrder.ordered(lists, folders)
 
     fun openQuickTask(user: User) {
         quickTask = QuickTaskModel(
@@ -695,11 +695,17 @@ private fun HomeLists(model: HomeViewModel, user: User) {
 
         item { SectionLabel("Listes") }
 
-        val ungrouped = model.lists.filter { it.folderId == null }
-        items(ungrouped, key = { it.id }) { list -> ListRow(list, model) }
-
-        for (folder in model.folders) {
-            folderItems(folder, model.lists.filter { it.folderId == folder.id }, folder.id in model.collapsedIds, model)
+        // Premier niveau (13-4) : listes hors groupe et groupes de listes dans un seul ordre
+        for (top in HomeOrder.topLevel(model.lists, model.folders)) {
+            when (top) {
+                is HomeTop.ListItem -> item(key = top.list.id) { ListRow(top.list, model) }
+                is HomeTop.FolderItem -> folderItems(
+                    top.folder,
+                    HomeOrder.siblings(model.lists, top.folder.id),
+                    top.folder.id in model.collapsedIds,
+                    model,
+                )
+            }
         }
 
         if (model.lists.isEmpty()) {
