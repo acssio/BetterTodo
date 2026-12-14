@@ -1,5 +1,5 @@
 """
-Génère la collection Postman des données (étape 2b, complétée en 3c-2b, 3e, 7-3, 7-5, 8-4 et 9-1).
+Génère la collection Postman des données (étape 2b, complétée en 3c-2b, 3e, 7-3, 7-5, 8-4, 9-1, 11-1 et 12).
 
 Usage, depuis la racine du projet :
     python3 api/tests/generer_collection_donnees.py api/tests/bettertodo-api-donnees.postman_collection.json
@@ -533,6 +533,81 @@ req("Synchro : chaque suppression est notée", "GET", "/sync?since={{cursorSub}}
     "    [v('subParent'), v('subKeys'), v('subTape'), v('subOther'), v('subLabel')]));"])
 req("Supprimer la liste « Déménagement »", "DELETE", "/lists/{{subList}}", tests=[status(204)])
 
+# --- Déplacer un groupe vers une autre liste (étape 11-1) ---------------------------
+# Le groupe part avec ses tâches et sous-tâches ; à la fin de la nouvelle liste, ou à `position`.
+req("Liste « Source »", "POST", "/lists", body={"name": "Source"}, tests=[
+    status(201), J, "pm.collectionVariables.set('mvSource', b.id);"])
+req("Liste « Cible »", "POST", "/lists", body={"name": "Cible"}, tests=[
+    status(201), J, "pm.collectionVariables.set('mvTarget', b.id);"])
+req("Son groupe par défaut", "GET", "/lists/{{mvTarget}}/board", tests=[
+    status(200), J, "pm.collectionVariables.set('mvTargetGroup', b.groups[0].id);"])
+req("Groupe « Voyage » dans Source", "POST", "/lists/{{mvSource}}/groups", body={"name": "Voyage"}, tests=[
+    status(201), J, "pm.collectionVariables.set('mvGroup', b.id);"])
+req("Tâche « Valise »", "POST", "/groups/{{mvGroup}}/tasks", body={"title": "Valise"}, tests=[
+    status(201), J, "pm.collectionVariables.set('mvTask', b.id);"])
+req("Sous-tâche « Chaussettes »", "POST", "/groups/{{mvGroup}}/tasks", body={"title": "Chaussettes", "parent_id": "{{mvTask}}"}, tests=[
+    status(201)])
+req("Curseur avant le déplacement", "GET", "/sync", tests=[
+    status(200), J, "pm.collectionVariables.set('cursorMove', b.cursor);"])
+req("Déplacer Voyage dans Cible (à la fin)", "PATCH", "/groups/{{mvGroup}}", body={"list_id": "{{mvTarget}}"}, tests=[
+    status(200), J, V,
+    "pm.test('nouvelle liste', () => pm.expect(b.list_id).to.eql(v('mvTarget')));",
+    "pm.test('après le groupe par défaut', () => pm.expect(b.position).to.eql(1));"])
+req("Cible : deux groupes, les tâches ont suivi", "GET", "/lists/{{mvTarget}}/board", tests=[
+    status(200), J,
+    "pm.test('Tâches, Voyage', () => pm.expect(b.groups.map(g => g.name)).to.eql(['Tâches', 'Voyage']));",
+    "pm.test('Valise et sa sous-tâche', () => pm.expect(b.groups[1].tasks.map(t => t.title)).to.eql(['Valise', 'Chaussettes']));"])
+req("Source : il ne reste que son groupe par défaut", "GET", "/lists/{{mvSource}}/board", tests=[
+    status(200), J, "pm.test('Tâches', () => pm.expect(b.groups.map(g => g.name)).to.eql(['Tâches']));"])
+req("Compteurs des listes à jour", "GET", "/lists", tests=[
+    status(200), J, V,
+    "const count = id => b.find(l => l.id === v(id)).open_tasks;",
+    "pm.test('Source 0, Cible 2', () => pm.expect([count('mvSource'), count('mvTarget')]).to.eql([0, 2]));"])
+req("Synchro : le groupe a changé de liste", "GET", "/sync?since={{cursorMove}}", tests=[
+    status(200), J, V,
+    "pm.test('list_id = Cible', () => pm.expect(b.groups.find(g => g.id === v('mvGroup')).list_id).to.eql(v('mvTarget')));"])
+req("Même liste sans position : le groupe ne bouge pas", "PATCH", "/groups/{{mvTargetGroup}}", body={"list_id": "{{mvTarget}}"}, tests=[
+    status(200), J, "pm.test('toujours en tête', () => pm.expect(b.position).to.eql(0));"])
+req("Retour dans Source, en tête", "PATCH", "/groups/{{mvGroup}}", body={"list_id": "{{mvSource}}", "position": 0}, tests=[
+    status(200), J, "pm.test('position 0', () => pm.expect(b.position).to.eql(0));"])
+req("Source : Voyage, Tâches", "GET", "/lists/{{mvSource}}/board", tests=[
+    status(200), J,
+    "pm.test('ordre', () => pm.expect(b.groups.map(g => g.name)).to.eql(['Voyage', 'Tâches']));",
+    "pm.test('positions 0, 1', () => pm.expect(b.groups.map(g => g.position)).to.eql([0, 1]));"])
+req("list_id null : refusé", "PATCH", "/groups/{{mvGroup}}", body={"list_id": None}, tests=[status(400)])
+req("Liste d'un autre compte : refusée", "PATCH", "/groups/{{mvGroup}}", body={"list_id": "{{listOfB}}"}, tests=[
+    status(400), "pm.test('message clair', () => pm.expect(pm.response.json().error).to.eql('Liste inconnue'));"])
+req("B ne peut pas prendre le groupe de A", "PATCH", "/groups/{{mvGroup}}", token="tokenB", body={"list_id": "{{listOfB}}"}, tests=[
+    status(404)])
+req("Supprimer la liste « Source »", "DELETE", "/lists/{{mvSource}}", tests=[status(204)])
+req("Supprimer la liste « Cible »", "DELETE", "/lists/{{mvTarget}}", tests=[status(204)])
+
+# --- Annuler une suppression (étape 12) : recréer une tâche avec son ancien id -----
+req("Liste « Annuler »", "POST", "/lists", body={"name": "Annuler"}, tests=[
+    status(201), J, "pm.collectionVariables.set('undoList', b.id);"])
+req("Son groupe par défaut", "GET", "/lists/{{undoList}}/board", tests=[
+    status(200), J, "pm.collectionVariables.set('undoGroup', b.groups[0].id);"])
+for title, var in (("Un", "undoA"), ("Deux", "undoB"), ("Trois", "undoC")):
+    req(f"Tâche « {title} »", "POST", "/groups/{{undoGroup}}/tasks", body={"title": title, "tags": ["annuler"]}, tests=[
+        status(201), J, f"pm.collectionVariables.set('{var}', b.id);"])
+req("Curseur avant la suppression", "GET", "/sync", tests=[
+    status(200), J, "pm.collectionVariables.set('cursorUndo', b.cursor);"])
+req("Supprimer « Deux »", "DELETE", "/tasks/{{undoB}}", tests=[status(204)])
+req("La suppression est notée", "GET", "/sync?since={{cursorUndo}}", tests=[
+    status(200), J, V, "pm.test('Deux supprimée', () => pm.expect(b.deleted.map(d => d.id)).to.include(v('undoB')));"])
+req("Recréer « Deux » avec son id, à sa place", "POST", "/groups/{{undoGroup}}/tasks",
+    body={"id": "{{undoB}}", "title": "Deux", "tags": ["annuler"], "position": 1}, tests=[
+        status(201), J, V,
+        "pm.test('même id', () => pm.expect(b.id).to.eql(v('undoB')));",
+        "pm.test('position 1', () => pm.expect(b.position).to.eql(1));"])
+req("Synchro : la tâche revient, la suppression est oubliée", "GET", "/sync?since={{cursorUndo}}", tests=[
+    status(200), J, V,
+    "pm.test('plus dans deleted', () => pm.expect(b.deleted.map(d => d.id)).to.not.include(v('undoB')));",
+    "pm.test('dans tasks', () => pm.expect(b.tasks.map(t => t.id)).to.include(v('undoB')));"])
+req("Ordre retrouvé : Un, Deux, Trois", "GET", "/lists/{{undoList}}/board", tests=[
+    status(200), J, "pm.test('ordre', () => pm.expect(b.groups[0].tasks.map(t => t.title)).to.eql(['Un', 'Deux', 'Trois']));"])
+req("Supprimer la liste « Annuler »", "DELETE", "/lists/{{undoList}}", tests=[status(204)])
+
 # --- Ménage : l'admin supprime les deux comptes de test (et toutes leurs données) ---
 req("Admin supprime le compte A", "DELETE", "/admin/users/{{tokenId}}", token="adminToken", tests=[status(204)])
 req("Admin supprime le compte B", "DELETE", "/admin/users/{{tokenBId}}", token="adminToken", tests=[status(204)])
@@ -540,7 +615,7 @@ req("La session de B ne marche plus", "GET", "/lists", token="tokenB", tests=[st
 
 collection = {
     "info": {
-        "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4 et 9-1)",
+        "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4, 9-1, 11-1 et 12)",
         "description": "Listes, groupes, tâches, tags, niveaux d'urgence, ordre et isolation entre utilisateurs. "
                        "À lancer dans l'ordre, avec --env-var adminEmail=… --env-var adminPassword=… "
                        "(voir docs/etapes/02b-api-donnees.md et 03e-admin-et-icones.md).",

@@ -5,6 +5,8 @@ import {
 } from 'lucide-react'
 import type { DueCounts, Folder, SmartList, TodoList, User } from '../api/types'
 import { SMART_SCHEDULED, SMART_TODAY, smartPaneId, type SmartKind } from '../utils/smartLists'
+import { groupDropPosition } from '../utils/groupOrder'
+import { listDropPlace, sameListPlace, type ListPlace, type SideDrag, type SideOver } from '../utils/sidebarOrder'
 import { InlineInput } from './InlineInput'
 import { ListIcon } from './ListIcon'
 import { Menu } from './Menu'
@@ -28,7 +30,11 @@ interface SidebarProps {
     onListDragStart: (listId: string) => void                // Glisser une liste vers la zone principale
     onListDragEnd: () => void
     taskDragging: boolean                   // Une tâche est glissée : les listes acceptent le dépôt (10-4)
+    groupDragListId: string | null          // Un groupe est glissé (sa liste) : les autres listes acceptent le dépôt (11-2)
     onTaskDrop: (listId: string) => void    // Tâche(s) déposée(s) sur une liste : fin de son premier groupe
+    onGroupDrop: (listId: string) => void   // Groupe déposé sur une liste : à la fin de cette liste (11-2)
+    onMoveList: (listId: string, place: ListPlace) => void     // Liste glissée à une autre place (11-3)
+    onMoveFolder: (folderId: string, position: number) => void // Groupe de listes glissé (11-3)
     onToggleFolder: (folder: Folder) => void
     onCreateList: (name: string, folderId: string | null) => Promise<void>
     onCreateFolder: (name: string) => Promise<void>
@@ -51,6 +57,7 @@ class SidebarState {
     folderMenuId: string | null = null // Groupe de listes dont le menu « … » est ouvert
     renamingFolderId: string | null = null
     taskDropListId: string | null = null // Liste survolée par une tâche glissée (fond bleu)
+    sideDrag: SideDrag | null = null     // Liste ou groupe de listes glissé pour le changer de place (11-3)
 }
 
 /**
@@ -62,6 +69,11 @@ class SidebarState {
  *
  * Une tâche glissée depuis une liste peut être déposée sur une liste (10-4) : elle va
  * à la fin du premier groupe de cette liste. Pas sur les listes intelligentes.
+ *
+ * On réordonne en glissant (11-3) : une liste se dépose avant / après une autre liste
+ * (elle prend son groupe de listes), sur l'en-tête d'un groupe de listes (à la fin de ses listes)
+ * ou sur le titre « Listes » (en tête, hors groupe) ; un groupe de listes avant / après un autre.
+ * Le même glisser d'une liste l'ouvre toujours en vue scindée s'il finit dans la zone principale.
  */
 export class Sidebar extends React.Component<SidebarProps, SidebarState> {
     constructor(props: SidebarProps) {
@@ -114,7 +126,12 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
                 {compact ? (
                     <div className="sidebar-label" /> // Mode icônes : pas de titre « Listes », juste l'espace
                 ) : (
-                    <div className="sidebar-label">
+                    <div
+                        className={this.isOver({ kind: 'root' }) ? 'sidebar-label root-drop' : 'sidebar-label'}
+                        onDragOver={event => this.onSideDragOver(event, 'list', { kind: 'root' })}
+                        onDragLeave={this.onSideDragLeave}
+                        onDrop={this.onSideDrop}
+                    >
                         <span>Listes</span>
                         <button
                             className="icon-btn"
@@ -246,13 +263,42 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
             )
         }
 
+        // Groupe de listes glissé : trait avant / après ce groupe (11-3) ; liste glissée : fond sur l'en-tête
+        const folderClasses = ['sidebar-folder']
+        if (this.isOver({ kind: 'folder', id: folder.id, after: false }) && this.state.sideDrag?.kind === 'folder') folderClasses.push('folder-drop-before')
+        if (this.isOver({ kind: 'folder', id: folder.id, after: true }) && this.state.sideDrag?.kind === 'folder') folderClasses.push('folder-drop-after')
+        if (this.state.sideDrag?.id === folder.id) folderClasses.push('side-dragging')
+        const headClasses = ['sidebar-folder-head']
+        if (this.state.folderMenuId === folder.id) headClasses.push('menu-open')
+        if (this.state.sideDrag?.kind === 'list' && this.state.sideDrag.over?.kind === 'folder' && this.state.sideDrag.over.id === folder.id) {
+            headClasses.push('task-drop') // Même fond que le dépôt d'une tâche sur une liste
+        }
+
         return (
-            <div key={folder.id} className="sidebar-folder">
-                <div className={this.state.folderMenuId === folder.id ? 'sidebar-folder-head menu-open' : 'sidebar-folder-head'}>
+            <div
+                key={folder.id}
+                className={folderClasses.join(' ')}
+                onDragOver={event => this.onSideDragOver(event, 'folder', { kind: 'folder', id: folder.id, after: false })}
+                onDragLeave={this.onSideDragLeave}
+                onDrop={this.onSideDrop}
+            >
+                <div
+                    className={headClasses.join(' ')}
+                    onDragOver={event => this.onSideDragOver(event, 'list', { kind: 'folder', id: folder.id, after: false })}
+                    onDragLeave={this.onSideDragLeave}
+                    onDrop={this.onSideDrop}
+                >
                     <button
                         className="sidebar-folder-toggle"
                         title={folder.name}
+                        draggable
                         onClick={() => this.props.onToggleFolder(folder)}
+                        onDragStart={event => {
+                            event.dataTransfer.setData('text/plain', folder.name)
+                            event.dataTransfer.effectAllowed = 'move'
+                            this.startSideDrag('folder', folder.id)
+                        }}
+                        onDragEnd={this.endSideDrag}
                     >
                         <Chevron size={14} />
                         <span className="sidebar-folder-name">{folder.name}</span>
@@ -317,10 +363,82 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
      * Une liste : icône, nom, nombre de tâches à faire (nom en info-bulle en mode compact).
      * Au survol, un crayon remplace le nombre : il ouvre « Modifier la liste ».
      */
-    // --- Déposer une tâche sur une liste (10-4) ---------------------------------
+    // --- Réordonner les listes et les groupes de listes (11-3) ----------------------
+
+    /** Début du glisser d'une liste ou d'un groupe de listes. */
+    private startSideDrag(kind: 'list' | 'folder', id: string): void {
+        // setTimeout : ne pas changer l'affichage pendant le dragstart (le glisser serait annulé)
+        window.setTimeout(() => this.setState({ sideDrag: { kind, id, over: null } }), 0)
+    }
+
+    private endSideDrag = (): void => {
+        this.setState({ sideDrag: null })
+    }
+
+    /** Le dépôt prévu est-il sur cette cible ? (pour dessiner le trait bleu) */
+    private isOver(target: SideOver): boolean {
+        const over = this.state.sideDrag?.over
+        if (!over || over.kind !== target.kind) return false
+        if (over.kind === 'root' || target.kind === 'root') return true
+        return over.id === target.id && over.after === target.after
+    }
+
+    /**
+     * Survol pendant un glisser de la barre latérale. kind = ce que la cible accepte :
+     * une liste (lignes, en-têtes de groupes de listes, titre « Listes ») ou un groupe de listes.
+     * Le côté (avant / après) vient de la moitié survolée.
+     */
+    private onSideDragOver(event: React.DragEvent<HTMLElement>, kind: 'list' | 'folder', target: SideOver): void {
+        const drag = this.state.sideDrag
+        if (!drag || drag.kind !== kind) return
+        event.preventDefault()
+        event.stopPropagation() // Une liste dans un groupe de listes : le groupe ne doit pas aussi réagir
+        event.dataTransfer.dropEffect = 'move'
+
+        let over: SideOver | null = target
+        if (target.kind !== 'root') {
+            const rect = event.currentTarget.getBoundingClientRect()
+            over = { ...target, after: event.clientY > rect.top + rect.height / 2 }
+            if (target.id === drag.id) over = null // Sur elle-même : pas de trait
+        }
+        if (JSON.stringify(over) !== JSON.stringify(drag.over)) this.setState({ sideDrag: { ...drag, over } })
+    }
+
+    private onSideDragLeave = (event: React.DragEvent<HTMLElement>): void => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        this.setState(state => (state.sideDrag ? { sideDrag: { ...state.sideDrag, over: null } } : null))
+    }
+
+    /** Dépôt : la nouvelle place est calculée, puis envoyée à Workspace (s'il y a un changement). */
+    private onSideDrop = (event: React.DragEvent<HTMLElement>): void => {
+        const drag = this.state.sideDrag
+        if (!drag) return
+        event.preventDefault()
+        event.stopPropagation()
+        this.setState({ sideDrag: null })
+        const over = drag.over
+        if (!over) return
+
+        if (drag.kind === 'list') {
+            const place = listDropPlace(this.props.lists, drag.id, over)
+            if (!sameListPlace(this.props.lists, drag.id, place)) this.props.onMoveList(drag.id, place)
+        } else if (over.kind === 'folder') {
+            const ids = this.props.folders.map(folder => folder.id)
+            const position = groupDropPosition(ids, drag.id, over.id, over.after)
+            if (position !== ids.indexOf(drag.id)) this.props.onMoveFolder(drag.id, position)
+        }
+    }
+
+    // --- Déposer une tâche (10-4) ou un groupe (11-2) sur une liste -----------------
+
+    /** Cette liste accepte-t-elle ce qui est glissé ? Un groupe : pas sur sa propre liste. */
+    private acceptsDrop(listId: string): boolean {
+        const { groupDragListId } = this.props
+        return this.props.taskDragging || (groupDragListId !== null && groupDragListId !== listId)
+    }
 
     private onTaskDragOver(event: React.DragEvent<HTMLElement>, listId: string): void {
-        if (!this.props.taskDragging) return // Une liste glissée, un fichier… : pas pour ici
+        if (!this.acceptsDrop(listId)) return // Une liste glissée, un fichier… : pas pour ici
         event.preventDefault()               // Sans ça, le navigateur refuse le dépôt
         event.dataTransfer.dropEffect = 'move'
         if (this.state.taskDropListId !== listId) this.setState({ taskDropListId: listId })
@@ -333,10 +451,11 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
     }
 
     private onTaskDropped(event: React.DragEvent<HTMLElement>, listId: string): void {
-        if (!this.props.taskDragging) return
+        if (!this.acceptsDrop(listId)) return
         event.preventDefault()
         this.setState({ taskDropListId: null })
-        this.props.onTaskDrop(listId)
+        if (this.props.taskDragging) this.props.onTaskDrop(listId)
+        else this.props.onGroupDrop(listId)
     }
 
     private renderList(list: TodoList, indented: boolean): React.ReactNode {
@@ -344,24 +463,40 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
         if (indented) classes.push('indented')
         if (list.id === this.props.selectedListId) classes.push('active')
         if (list.id === this.props.secondaryListId) classes.push('open-side')
-        if (this.props.taskDragging && list.id === this.state.taskDropListId) classes.push('task-drop')
+        if (this.acceptsDrop(list.id) && list.id === this.state.taskDropListId) classes.push('task-drop')
+        if (this.isOver({ kind: 'list', id: list.id, after: false })) classes.push('list-drop-before')
+        if (this.isOver({ kind: 'list', id: list.id, after: true })) classes.push('list-drop-after')
+        if (this.state.sideDrag?.id === list.id) classes.push('side-dragging')
 
         return (
             <div key={list.id} className="sidebar-row">
                 <button
                     className={classes.join(' ')}
-                    onDragOver={event => this.onTaskDragOver(event, list.id)}
-                    onDragLeave={event => this.onTaskDragLeave(event, list.id)}
-                    onDrop={event => this.onTaskDropped(event, list.id)}
+                    onDragOver={event => {
+                        this.onSideDragOver(event, 'list', { kind: 'list', id: list.id, after: false })
+                        this.onTaskDragOver(event, list.id)
+                    }}
+                    onDragLeave={event => {
+                        this.onSideDragLeave(event)
+                        this.onTaskDragLeave(event, list.id)
+                    }}
+                    onDrop={event => {
+                        this.onSideDrop(event)
+                        this.onTaskDropped(event, list.id)
+                    }}
                     title={this.props.compact ? list.name : 'Cmd+clic ou glisser à droite : ouvrir à côté'}
                     draggable
                     onClick={event => this.props.onSelectList(list.id, event.metaKey || event.ctrlKey)}
                     onDragStart={event => {
                         event.dataTransfer.setData('text/plain', list.name)
-                        event.dataTransfer.effectAllowed = 'copy'
+                        event.dataTransfer.effectAllowed = 'copyMove' // copy : vue scindée ; move : réordonner (11-3)
                         this.props.onListDragStart(list.id)
+                        this.startSideDrag('list', list.id)
                     }}
-                    onDragEnd={this.props.onListDragEnd}
+                    onDragEnd={() => {
+                        this.endSideDrag()
+                        this.props.onListDragEnd()
+                    }}
                 >
                     <ListIcon icon={list.icon} color={list.color} />
                     <span className="sidebar-item-name">{list.name}</span>

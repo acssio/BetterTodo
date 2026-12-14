@@ -294,3 +294,33 @@
     background: var(--drop-over);
     box-shadow: inset 0 0 0 1px var(--accent);
 }
+
+/* Réordonner en glissant (11-3) : trait bleu avant / après, élément glissé estompé */
+.sidebar-item.list-drop-before {
+    box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.sidebar-item.list-drop-after {
+    box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.sidebar-folder.folder-drop-before {
+    box-shadow: 0 -2px 0 var(--accent);
+}
+
+.sidebar-folder.folder-drop-after {
+    box-shadow: 0 2px 0 var(--accent);
+}
+
+.sidebar-folder-head.task-drop {
+    background: var(--drop-over);
+    border-radius: 6px;
+}
+
+.sidebar-label.root-drop {
+    box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.side-dragging {
+    opacity: 0.4;
+}

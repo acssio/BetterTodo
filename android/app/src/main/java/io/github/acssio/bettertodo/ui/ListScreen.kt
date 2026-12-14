@@ -178,7 +178,7 @@ fun ListScreen(model: BoardModel, lists: List<TodoList>, folders: List<Folder>, 
     if (model.editingList) {
         ListEditSheet(model, folders)
     }
-    ListDialogs(model)
+    ListDialogs(model, lists)
 }
 
 /** Vue colonnes : onglets des groupes, puis un groupe par page (glisser à gauche / à droite). */

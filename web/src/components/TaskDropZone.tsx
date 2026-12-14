@@ -30,13 +30,14 @@ interface TaskDropZoneProps {
  * n'est dessinée qu'entre les tâches normales ; la vue dessine celle des sous-tâches (renderTask).
  *
  * Un groupe glissé (10-3) : la moitié survolée (gauche / droite en colonnes, haut / bas en sections)
- * dit s'il va avant ou après ce groupe ; un trait bleu sur ce bord le montre.
+ * dit s'il va avant ou après ce groupe ; un trait bleu sur ce bord le montre. Le groupe glissé
+ * peut venir d'une autre liste (vue scindée, 11-2).
  */
 export class TaskDropZone extends React.Component<TaskDropZoneProps> {
     onDragOver = (event: React.DragEvent<HTMLElement>): void => {
         const { drag, groupId, groupDrag } = this.props
         if (groupDrag !== null) {
-            if (groupDrag.listId !== this.props.listId) return // Pas de groupe d'une liste à l'autre
+            // Aussi depuis l'autre moitié de la vue scindée : le groupe changera de liste (11-2)
             event.preventDefault()
             event.dataTransfer.dropEffect = 'move'
             const rect = event.currentTarget.getBoundingClientRect()

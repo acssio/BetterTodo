@@ -123,6 +123,50 @@ class LocalApiTest {
     }
 
     @Test
+    fun ordreDesListesEtDesGroupesDeListes() = runBlocking {
+        val a = api.createFolder("A")
+        val b = api.createFolder("B")
+        api.moveFolder(b.id, 0)
+        assertEquals(listOf("B", "A"), api.folders().map { it.name })
+        expectError(404) { api.moveFolder("inconnu", 0) }
+
+        val x = api.createList("X", null)
+        api.createList("Y", null)
+        api.updateList(x.id, ListChanges().position(1)) // X après Y
+        assertEquals(listOf("Y", "X"), api.lists().filter { it.folderId == null }.sortedBy { it.position }.map { it.name })
+        api.updateList(x.id, ListChanges().folderId(a.id)) // Dans A, à la fin
+        assertEquals(a.id, api.lists().first { it.id == x.id }.folderId)
+    }
+
+    @Test
+    fun deplacerUnGroupeVersUneAutreListe() = runBlocking {
+        val source = api.createList("Source", null)
+        val target = api.createList("Cible", null)
+        val group = api.createGroup(source.id, "Voyage")
+        val task = api.createTask(group.id, "Valise")
+        api.createTask(group.id, "Chaussettes", parentId = task.id)
+
+        // Sans position : à la fin de la nouvelle liste, avec ses tâches et sous-tâches
+        api.moveGroupToList(group.id, target.id)
+        val board = api.board(target.id)
+        assertEquals(listOf("Tâches", "Voyage"), board.groups.map { it.name })
+        assertEquals(listOf("Valise", "Chaussettes"), board.groups[1].tasks.map { it.title }) // Board à plat, comme le serveur
+        assertEquals(listOf("Tâches"), api.board(source.id).groups.map { it.name })
+        assertEquals(2, api.lists().first { it.id == target.id }.openTasks)
+
+        // Même liste sans position : rien ne bouge ; avec position : à cette place
+        val defaultGroup = board.groups[0].id
+        api.moveGroupToList(defaultGroup, target.id)
+        assertEquals(listOf("Tâches", "Voyage"), api.board(target.id).groups.map { it.name })
+        api.moveGroupToList(group.id, source.id, 0)
+        assertEquals(listOf("Voyage", "Tâches"), api.board(source.id).groups.map { it.name })
+        assertEquals(listOf(0, 1), api.board(source.id).groups.map { it.position })
+
+        expectError(400) { api.moveGroupToList(group.id, "inconnue") }
+        expectError(404) { api.moveGroupToList("inconnu", target.id) }
+    }
+
+    @Test
     fun pasDHeureSansDate() = runBlocking {
         val group = api.board(api.createList("Liste", null).id).groups.first().id
         val task = api.createTask(group, "Tâche")

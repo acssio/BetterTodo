@@ -30,3 +30,27 @@ export function moveGroupTo<T extends { id: string }>(groups: T[], groupId: stri
     const place = Math.max(0, Math.min(position, others.length))
     return [...others.slice(0, place), moved, ...others.slice(place)]
 }
+
+/** Ce qu'il faut d'un board pour y ranger un groupe (BoardData en pratique). */
+interface GroupBoard<G> {
+    list: { id: string }
+    groups: G[]
+}
+
+/**
+ * Un groupe envoyé dans une autre liste (11-2), sur un board affiché (écran optimiste) :
+ * il quitte le board de son ancienne liste et arrive dans celui de listId,
+ * à position (comptée sans lui, comme le serveur) ou à la fin si position est null.
+ * Les autres boards ne changent pas.
+ */
+export function sendGroupToList<G extends { id: string; list_id: string }, B extends GroupBoard<G>>(
+    board: B, group: G, listId: string, position: number | null,
+): B {
+    const others = board.groups.filter(g => g.id !== group.id)
+    if (board.list.id !== listId) {
+        return others.length === board.groups.length ? board : { ...board, groups: others }
+    }
+    const place = position === null ? others.length : Math.max(0, Math.min(position, others.length))
+    const moved = { ...group, list_id: listId }
+    return { ...board, groups: [...others.slice(0, place), moved, ...others.slice(place)] }
+}

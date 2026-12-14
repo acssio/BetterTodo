@@ -35,6 +35,8 @@ interface TodoApi {
     suspend fun createFolder(name: String): Folder
     suspend fun renameFolder(folderId: String, name: String): Folder
     suspend fun setFolderCollapsed(folderId: String, collapsed: Boolean): Folder
+    /** Change la place d'un groupe de listes (11-4) : position comptée sans lui. */
+    suspend fun moveFolder(folderId: String, position: Int)
 
     /** Les listes du groupe sont gardées, hors groupe. */
     suspend fun deleteFolder(folderId: String)
@@ -51,6 +53,8 @@ interface TodoApi {
     suspend fun renameGroup(groupId: String, name: String)
     /** Déplace un groupe dans sa liste (10-3) : position comptée sans lui, comme ordering.move du serveur. */
     suspend fun moveGroup(groupId: String, position: Int)
+    /** Envoie un groupe, avec ses tâches, dans une autre liste (11-1) : à la fin, ou à position. */
+    suspend fun moveGroupToList(groupId: String, listId: String, position: Int? = null)
     suspend fun deleteGroup(groupId: String)
 
     /** La liste, ses groupes et toutes leurs tâches (faites comprises). */

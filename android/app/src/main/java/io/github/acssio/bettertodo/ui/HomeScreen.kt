@@ -3,6 +3,11 @@ package io.github.acssio.bettertodo.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import io.github.acssio.bettertodo.api.ListChanges
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -276,6 +281,56 @@ class HomeViewModel(
         viewModelScope.launch {
             try {
                 api.renameFolder(folder.id, name)
+            } catch (e: ApiError) {
+                failed(e)
+            }
+        }
+    }
+
+    // --- Ordre des listes et des groupes de listes (11-4) ----------------------------
+
+    fun canMoveList(list: TodoList, delta: Int): Boolean = HomeOrder.canMove(lists, list, delta)
+
+    /** Monter / descendre une liste d'un cran dans son groupe de listes. */
+    fun moveList(list: TodoList, delta: Int) {
+        val siblings = HomeOrder.siblings(lists, list.folderId)
+        val target = siblings.indexOfFirst { it.id == list.id } + delta
+        if (target !in siblings.indices) return
+        placeList(list, list.folderId, target, ListChanges().position(target))
+    }
+
+    /** Mettre une liste dans un groupe de listes (null = hors groupe) : à la fin, comme le serveur. */
+    fun moveListToFolder(list: TodoList, folderId: String?) {
+        if (folderId == list.folderId) return
+        val end = HomeOrder.siblings(lists, folderId).size
+        placeList(list, folderId, end, ListChanges().folderId(folderId))
+    }
+
+    /** Optimiste : l'écran d'abord, puis l'API (en cas d'erreur, tout est relu). */
+    private fun placeList(list: TodoList, folderId: String?, position: Int, changes: ListChanges) {
+        lists = HomeOrder.moveList(lists, list.id, folderId, position)
+        viewModelScope.launch {
+            try {
+                api.updateList(list.id, changes)
+            } catch (e: ApiError) {
+                failed(e)
+            }
+        }
+    }
+
+    fun canMoveFolder(folder: Folder, delta: Int): Boolean {
+        return folders.indexOfFirst { it.id == folder.id } + delta in folders.indices
+    }
+
+    /** Monter / descendre un groupe de listes d'un cran. */
+    fun moveFolder(folder: Folder, delta: Int) {
+        val index = folders.indexOfFirst { it.id == folder.id }
+        val target = index + delta
+        if (index < 0 || target !in folders.indices) return
+        folders = folders.toMutableList().apply { add(target, removeAt(index)) }
+        viewModelScope.launch {
+            try {
+                api.moveFolder(folder.id, target)
             } catch (e: ApiError) {
                 failed(e)
             }
@@ -589,6 +644,13 @@ private fun FolderMenu(folder: Folder, model: HomeViewModel) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MenuItem("Nouvelle liste ici", R.drawable.lucide_ic_list_plus) { open = false; model.askNewList(folder.id) }
             MenuItem("Renommer", R.drawable.lucide_ic_pencil) { open = false; model.askRenameFolder(folder) }
+            // Ordre des groupes de listes (11-4) : seulement si possible
+            if (model.canMoveFolder(folder, -1)) {
+                MenuItem("Monter", R.drawable.lucide_ic_arrow_up) { open = false; model.moveFolder(folder, -1) }
+            }
+            if (model.canMoveFolder(folder, 1)) {
+                MenuItem("Descendre", R.drawable.lucide_ic_arrow_down) { open = false; model.moveFolder(folder, 1) }
+            }
             MenuItem("Supprimer le groupe", R.drawable.lucide_ic_trash_2, danger = true) { open = false; model.askDeleteFolder(folder) }
         }
     }
@@ -634,7 +696,7 @@ private fun HomeLists(model: HomeViewModel, user: User) {
         item { SectionLabel("Listes") }
 
         val ungrouped = model.lists.filter { it.folderId == null }
-        items(ungrouped, key = { it.id }) { list -> ListRow(list, model::openList) }
+        items(ungrouped, key = { it.id }) { list -> ListRow(list, model) }
 
         for (folder in model.folders) {
             folderItems(folder, model.lists.filter { it.folderId == folder.id }, folder.id in model.collapsedIds, model)
@@ -690,27 +752,58 @@ private fun LazyListScope.folderItems(
         }
     }
     if (!collapsed) {
-        items(lists, key = { it.id }) { list -> ListRow(list, model::openList) }
+        items(lists, key = { it.id }) { list -> ListRow(list, model) }
     }
 }
 
-/** Une liste : icône sur carré teinté, nom, nombre de tâches à faire. Toucher = ouvrir la liste. */
+/**
+ * Une liste : icône sur carré teinté, nom, nombre de tâches à faire. Toucher = ouvrir la liste.
+ * Appui long = menu pour la changer de place (11-4) : monter / descendre, changer de groupe de listes.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ListRow(list: TodoList, onOpen: (TodoList) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onOpen(list) }
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        ListIconBox(list)
-        Text(list.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (list.openTasks > 0) {
-            Text(list.openTasks.toString(), color = Palette.faint, fontSize = 13.sp)
+private fun ListRow(list: TodoList, model: HomeViewModel) {
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .combinedClickable(
+                    onClick = { model.openList(list) },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuOpen = true
+                    },
+                )
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ListIconBox(list)
+            Text(list.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (list.openTasks > 0) {
+                Text(list.openTasks.toString(), color = Palette.faint, fontSize = 13.sp)
+            }
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            if (model.canMoveList(list, -1)) {
+                MenuItem("Monter", R.drawable.lucide_ic_arrow_up) { menuOpen = false; model.moveList(list, -1) }
+            }
+            if (model.canMoveList(list, 1)) {
+                MenuItem("Descendre", R.drawable.lucide_ic_arrow_down) { menuOpen = false; model.moveList(list, 1) }
+            }
+            model.folders.filter { it.id != list.folderId }.forEach { folder ->
+                MenuItem("Mettre dans « ${folder.name} »", R.drawable.lucide_ic_folder_input) {
+                    menuOpen = false
+                    model.moveListToFolder(list, folder.id)
+                }
+            }
+            if (list.folderId != null) {
+                MenuItem("Sortir du groupe", R.drawable.lucide_ic_folder_output) { menuOpen = false; model.moveListToFolder(list, null) }
+            }
         }
     }
 }

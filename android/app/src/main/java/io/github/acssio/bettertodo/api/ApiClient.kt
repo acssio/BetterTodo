@@ -113,6 +113,11 @@ class ApiClient(val serverUrl: String, private val token: String? = null) : Todo
         return json.decodeFromString(send("PATCH", "/folders/$folderId", body))
     }
 
+    override suspend fun moveFolder(folderId: String, position: Int) {
+        val body = buildJsonObject { put("position", position) }.toString()
+        send("PATCH", "/folders/$folderId", body)
+    }
+
     /** Supprime le groupe de listes : ses listes sont gardées, hors groupe (ON DELETE SET NULL). */
     override suspend fun deleteFolder(folderId: String) {
         send("DELETE", "/folders/$folderId")
@@ -158,6 +163,14 @@ class ApiClient(val serverUrl: String, private val token: String? = null) : Todo
 
     override suspend fun moveGroup(groupId: String, position: Int) {
         val body = buildJsonObject { put("position", position) }.toString()
+        send("PATCH", "/groups/$groupId", body)
+    }
+
+    override suspend fun moveGroupToList(groupId: String, listId: String, position: Int?) {
+        val body = buildJsonObject {
+            put("list_id", listId)
+            if (position != null) put("position", position)
+        }.toString()
         send("PATCH", "/groups/$groupId", body)
     }
 

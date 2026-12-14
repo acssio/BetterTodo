@@ -21,5 +21,8 @@ class ListChanges {
     /** @param folderId le groupe de listes, ou null pour hors groupe */
     fun folderId(folderId: String?) = apply { fields["folder_id"] = folderId?.let { JsonPrimitive(it) } ?: JsonNull }
 
+    /** Place dans son groupe de listes, comptée sans elle (11-4, flèches de l'accueil). */
+    fun position(position: Int) = apply { fields["position"] = JsonPrimitive(position) }
+
     fun toJson(): String = JsonObject(fields).toString()
 }

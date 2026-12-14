@@ -126,6 +126,7 @@ Il y a une nouvelle partie **Jetons d'accès**, en bas des Paramètres :
 | `create_folder` / `rename_folder` | écriture | Créer / renommer un groupe de listes (barre latérale) |
 | `create_list` / `rename_list` | écriture | Créer une liste (groupe de listes par son nom, couleur, icône) / la renommer |
 | `create_group` / `rename_group` | écriture | Créer un groupe de tâches à la fin d'une liste / le renommer |
+| `move_group` | écriture | Envoyer un groupe (avec ses tâches) dans une autre liste, à la fin ou à une position (ajouté en 11-1) |
 
 **Aucun outil ne supprime** : c'était la demande. Claude peut cocher une tâche, créer ou renommer une liste ou un groupe, mais rien effacer. Il ne déplace ni ne réordonne rien non plus.
 

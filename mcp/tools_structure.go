@@ -9,7 +9,7 @@ import (
 )
 
 // Outils de l'organisation : groupes de listes (folders), listes et groupes de tâches.
-// Créer et renommer seulement : aucun outil ne supprime.
+// Créer, renommer et déplacer un groupe vers une autre liste (11-1) : aucun outil ne supprime.
 
 // registerStructure ajoute ces outils au serveur (appelé par Tools.Register).
 func (t *Tools) registerStructure(server *mcp.Server, readOnly, write *mcp.ToolAnnotations) {
@@ -54,6 +54,12 @@ func (t *Tools) registerStructure(server *mcp.Server, readOnly, write *mcp.ToolA
 		Description: "Renomme un groupe de tâches (son id est donné par get_list).",
 		Annotations: write,
 	}, t.RenameGroup)
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "move_group",
+		Description: "Déplace un groupe de tâches, avec toutes ses tâches et sous-tâches, dans une autre liste (à la fin, ou à la position donnée, 0 = en premier).",
+		Annotations: write,
+	}, t.MoveGroup)
 }
 
 // ListColorsAndIcons : outil list_colors_and_icons
@@ -201,6 +207,25 @@ type renameGroupInput struct {
 func (t *Tools) RenameGroup(ctx context.Context, _ *mcp.CallToolRequest, in renameGroupInput) (*mcp.CallToolResult, any, error) {
 	var group apiGroup
 	if err := t.api.Send(ctx, "PATCH", "/groups/"+in.GroupID, map[string]any{"name": in.Name}, &group); err != nil {
+		return nil, nil, err
+	}
+	return jsonResult(group)
+}
+
+type moveGroupInput struct {
+	GroupID  string `json:"group_id" jsonschema:"id du groupe (voir get_list)"`
+	ListID   string `json:"list_id" jsonschema:"id de la liste où l'envoyer (voir list_lists)"`
+	Position *int   `json:"position,omitempty" jsonschema:"place dans la liste, 0 = en premier ; absent = à la fin"`
+}
+
+// MoveGroup : outil move_group
+func (t *Tools) MoveGroup(ctx context.Context, _ *mcp.CallToolRequest, in moveGroupInput) (*mcp.CallToolResult, any, error) {
+	body := map[string]any{"list_id": in.ListID}
+	if in.Position != nil {
+		body["position"] = *in.Position
+	}
+	var group apiGroup
+	if err := t.api.Send(ctx, "PATCH", "/groups/"+in.GroupID, body, &group); err != nil {
 		return nil, nil, err
 	}
 	return jsonResult(group)

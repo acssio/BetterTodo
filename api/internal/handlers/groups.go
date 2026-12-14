@@ -117,6 +117,7 @@ func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 type updateGroupRequest struct {
 	Name     Optional[string] `json:"name"`
+	ListID   Optional[string] `json:"list_id"` // Déplacer le groupe (et ses tâches) dans une autre liste (11-1)
 	Position Optional[int]    `json:"position"`
 }
 
@@ -134,8 +135,11 @@ func (h *GroupHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if !requireOwned(w, r, h.pool, sqlOwnsGroup, id) {
 		return
 	}
-	if req.Position.IsNull() {
-		badRequest(w, "position ne peut pas être null")
+	if req.Position.IsNull() || req.ListID.IsNull() {
+		badRequest(w, "list_id et position ne peuvent pas être null")
+		return
+	}
+	if req.ListID.Set && !requireOwnedRef(w, r, h.pool, sqlOwnsList, *req.ListID.Value, "Liste inconnue") {
 		return
 	}
 
@@ -148,18 +152,33 @@ func (h *GroupHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		changes.set("name", name)
 	}
+	if req.ListID.Set {
+		changes.set("list_id", *req.ListID.Value) // Les tâches suivent : elles sont rattachées au groupe
+	}
 
 	ctx := r.Context()
 	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		var oldListID string
+		if err := tx.QueryRow(ctx, `SELECT list_id FROM task_groups WHERE id = $1`, id).Scan(&oldListID); err != nil {
+			return err
+		}
+		listChanged := req.ListID.Set && *req.ListID.Value != oldListID // Même liste : le groupe ne bouge pas
+
 		if err := changes.exec(ctx, tx, id); err != nil {
 			return err
 		}
-		if req.Position.Set {
+		// Changement de place : nouvelle position, ou à la fin de la nouvelle liste
+		if req.Position.Set || listChanged {
+			position := endPosition
+			if req.Position.Set {
+				position = *req.Position.Value
+			}
+
 			var listID string
 			if err := tx.QueryRow(ctx, `SELECT list_id FROM task_groups WHERE id = $1`, id).Scan(&listID); err != nil {
 				return err
 			}
-			return groupOrdering.move(ctx, tx, []any{listID}, id, *req.Position.Value)
+			return groupOrdering.move(ctx, tx, []any{listID}, id, position)
 		}
 		return nil
 	})

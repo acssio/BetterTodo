@@ -183,6 +183,13 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 		if err := setTaskTags(ctx, tx, userOf(r), id, tags); err != nil {
 			return err
 		}
+		// Tâche recréée avec son ancien id (annuler une suppression, étape 12) : on oublie la
+		// suppression notée, sinon un téléphone la recevrait avec la tâche et la supprimerait encore
+		if req.ID != nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM sync_deletions WHERE entity = 'task' AND entity_id = $1`, id); err != nil {
+				return err
+			}
+		}
 		if req.Position != nil {
 			if err := taskOrdering.move(ctx, tx, []any{groupID, req.ParentID}, id, *req.Position); err != nil {
 				return err
