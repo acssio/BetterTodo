@@ -15,6 +15,7 @@ import { readCollapsed, toggleCollapsed, writeCollapsed } from '../utils/collaps
 import { AUTO_SCROLL, autoScrollSpeed, computeDropPlace, sideEdge, type DragState, type DropTarget } from '../utils/dragDrop'
 import { groupDropPosition, moveGroupTo, sendGroupToList, type GroupDrag } from '../utils/groupOrder'
 import { moveListTo, type ListPlace } from '../utils/sidebarOrder'
+import { UndoHistory, changedFields, restoreChanges, restoreOrder, tasksLabel, type TaskField, type UndoEntry } from '../utils/undo'
 import { detectMobileLayout } from '../utils/mobileLayout'
 import { selectRange } from '../utils/selection'
 import { customSmartId, isBuiltInSmart, isSmart, smartSections, SMART_TODAY } from '../utils/smartLists'
@@ -282,6 +283,133 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         return this.state.panes.length === 2 && this.canSplit()
     }
 
+    // =========================================================================
+    // Annuler / rétablir (étape 12)
+    // =========================================================================
+    //
+    // Chaque action annulable appelle remember() après avoir réussi. Cmd/Ctrl+Z exécute undo()
+    // de la dernière entrée, Cmd/Ctrl+Maj+Z (ou Ctrl+Y) son redo(), puis tout est rechargé.
+    // undo / redo appellent l'API directement : ils ne laissent pas d'entrée eux-mêmes.
+
+    private history = new UndoHistory()
+    private replaying = false // Une annulation est en cours : les touches suivantes attendent
+
+    /** Note une action annulable (sauf pendant une annulation). */
+    private remember(entry: UndoEntry): void {
+        if (!this.replaying) this.history.push(entry)
+    }
+
+    onUndo = (): void => {
+        if (this.replaying) return
+        const entry = this.history.takeUndo()
+        if (!entry) {
+            this.showNotice('Rien à annuler')
+            return
+        }
+        void this.replay(entry.undo, `Annulé : ${entry.label}`)
+    }
+
+    onRedo = (): void => {
+        if (this.replaying) return
+        const entry = this.history.takeRedo()
+        if (!entry) {
+            this.showNotice('Rien à rétablir')
+            return
+        }
+        void this.replay(entry.redo, `Rétabli : ${entry.label}`)
+    }
+
+    /** Exécute un undo / redo, puis relit tout ce qui est affiché (listes, groupes de listes, boards). */
+    private async replay(action: () => Promise<void>, notice: string): Promise<void> {
+        this.replaying = true
+        this.setState({ openTask: null, taskMenu: null, selectedTaskIds: [], editingList: null })
+        try {
+            await action()
+            this.showNotice(notice)
+        } catch (error) {
+            this.handleError(error)
+        }
+        try {
+            this.setState({ folders: await api.getFolders() })
+        } catch (error) {
+            this.handleError(error)
+        }
+        await this.reloadBoard()
+        await this.refreshLists()
+        this.replaying = false
+    }
+
+    /** Copie des tâches telles qu'elles sont maintenant (boards, puis listes intelligentes). */
+    private taskSnapshots(ids: string[]): Task[] {
+        return ids
+            .map(id => this.findAnyTask(id))
+            .filter(task => task !== undefined)
+            .map(task => ({ ...task, tags: [...task.tags] }))
+    }
+
+    /**
+     * Copie des tâches qui vont être supprimées, sous-tâches comprises. Une tâche vue seulement
+     * dans une liste intelligente : on relit le board de sa liste pour avoir ses sous-tâches.
+     */
+    private async deletionSnapshots(ids: string[]): Promise<Task[]> {
+        const found = new Map<string, Task>()
+        const keep = (task: Task): void => {
+            found.set(task.id, { ...task, tags: [...task.tags] })
+        }
+        const missingLists = new Set<string>()
+        for (const id of ids) {
+            const board = boardWithTask(this.boards(), id)
+            if (board) {
+                const task = findTask(board, id)
+                if (task) keep(task)
+                subtasksOf(board, id).forEach(keep)
+            } else {
+                const due = this.findAnyTask(id) as DueTask | undefined
+                if (due) missingLists.add(due.list.id)
+            }
+        }
+        for (const listId of missingLists) {
+            try {
+                const board = await api.getBoard(listId)
+                const all = board.groups.flatMap(group => [...group.tasks, ...group.subtasks])
+                all.filter(task => ids.includes(task.id) || (task.parent_id !== null && ids.includes(task.parent_id))).forEach(keep)
+            } catch {
+                // Sans le board, la suppression reste annulable pour les tâches déjà connues
+            }
+        }
+        return [...found.values()]
+    }
+
+    /** Remet ces champs des tâches comme dans leurs copies (dans un ordre où chacune retrouve sa place). */
+    private async restoreTasks(before: Task[], fields: TaskField[]): Promise<void> {
+        for (const task of restoreOrder(before)) {
+            await api.updateTask(task.id, restoreChanges(task, fields))
+        }
+    }
+
+    /** Recrée des tâches supprimées (même id, même place), puis remet leur état « faite ». */
+    private async recreateTasks(before: Task[]): Promise<void> {
+        const ordered = restoreOrder(before)
+        for (const task of ordered) {
+            await api.recreateTask(task)
+        }
+        // Cocher un parent coche ses sous-tâches : parents d'abord, puis l'état exact de chaque sous-tâche
+        const doneParents = new Set(ordered.filter(task => task.done && task.parent_id === null).map(task => task.id))
+        for (const task of ordered) {
+            const parentDone = task.parent_id !== null && doneParents.has(task.parent_id)
+            if (task.done !== parentDone || (task.parent_id === null && task.done)) {
+                await api.updateTask(task.id, { done: task.done })
+            }
+        }
+    }
+
+    /** Envoie des PATCH l'un après l'autre (rétablir un déplacement : les mêmes requêtes qu'au départ). */
+    private async sendAll(requests: Array<[string, TaskChanges]>): Promise<void> {
+        for (const [taskId, changes] of requests) {
+            await api.updateTask(taskId, changes)
+        }
+    }
+
     /** Affiche un message quelques secondes en bas de l'écran. */
     private showNotice(notice: string): void {
         this.setState({ notice })
@@ -393,6 +521,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         try {
             const task = await api.createTask(groupId, title, dueDate)
             this.updateBoards(board => appendTask(board, task)) // Si la liste est déjà chargée
+            this.rememberCreated(task)
             void this.refreshLists() // Compteurs de l'accueil
             this.showNotice(`Tâche ajoutée dans « ${where} »`)
             return true
@@ -458,10 +587,16 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         this.setState({ moveOpen: false, selectedTaskIds: [] })
         this.updateBoards(board => moved.reduce((b, task, i) => placeTask(b, task, place.groupId, Number.MAX_SAFE_INTEGER, children[i]), board))
 
+        const before = this.taskSnapshots(moved.map(task => task.id))
         try {
             for (const task of moved) {
                 await api.updateTask(task.id, { group_id: place.groupId })
             }
+            this.remember({
+                label: tasksLabel('Déplacer', moved.length),
+                undo: () => this.restoreTasks(before, ['position']),
+                redo: () => this.sendAll(moved.map(task => [task.id, { group_id: place.groupId }])),
+            })
             const count = tasks.length
             if (count > 0) this.showNotice(`${count > 1 ? `${count} tâches déplacées` : 'Tâche déplacée'} vers « ${place.where} »`)
         } catch (error) {
@@ -645,11 +780,28 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         }
     }
 
+    /** Place d'une liste parmi celles de son groupe de listes (pour la remettre en annulant). */
+    private listIndex(list: TodoList): number {
+        return this.state.lists
+            .filter(l => l.folder_id === list.folder_id)
+            .sort((a, b) => a.position - b.position)
+            .findIndex(l => l.id === list.id)
+    }
+
     /** Liste glissée dans la barre latérale (11-3) : écran d'abord, puis le serveur. */
     onMoveList = async (listId: string, place: ListPlace): Promise<void> => {
+        const list = this.state.lists.find(l => l.id === listId)
+        const from = list ? { folder_id: list.folder_id, position: this.listIndex(list) } : null
         this.setState(state => ({ lists: moveListTo(state.lists, listId, place) }))
         try {
             await api.updateList(listId, { folder_id: place.folderId, position: place.position })
+            if (from) {
+                this.remember({
+                    label: 'Déplacer la liste',
+                    undo: async () => { await api.updateList(listId, from) },
+                    redo: async () => { await api.updateList(listId, { folder_id: place.folderId, position: place.position }) },
+                })
+            }
         } catch (error) {
             this.handleError(error)
         }
@@ -658,9 +810,15 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     /** Groupe de listes glissé dans la barre latérale (11-3). */
     onMoveFolder = async (folderId: string, position: number): Promise<void> => {
+        const oldIndex = this.state.folders.findIndex(f => f.id === folderId)
         this.setState(state => ({ folders: moveGroupTo(state.folders, folderId, position) }))
         try {
             await api.updateFolder(folderId, { position })
+            this.remember({
+                label: 'Déplacer le groupe de listes',
+                undo: async () => { await api.updateFolder(folderId, { position: oldIndex }) },
+                redo: async () => { await api.updateFolder(folderId, { position }) },
+            })
         } catch (error) {
             this.handleError(error)
             try {
@@ -672,9 +830,17 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     }
 
     onRenameFolder = async (folderId: string, name: string): Promise<void> => {
+        const oldName = this.state.folders.find(f => f.id === folderId)?.name
         this.setState(state => ({ folders: state.folders.map(f => (f.id === folderId ? { ...f, name } : f)) }))
         try {
             await api.updateFolder(folderId, { name })
+            if (oldName !== undefined && oldName !== name) {
+                this.remember({
+                    label: 'Renommer le groupe de listes',
+                    undo: async () => { await api.updateFolder(folderId, { name: oldName }) },
+                    redo: async () => { await api.updateFolder(folderId, { name }) },
+                })
+            }
         } catch (error) {
             this.handleError(error)
         }
@@ -720,6 +886,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     /** Modifie une liste (nom, couleur, icône, groupe de listes, vue, tâches faites). */
     updateList = async (listId: string, changes: ListChanges): Promise<void> => {
+        const before = this.state.lists.find(list => list.id === listId)
         const apply = (list: TodoList): TodoList => (list.id === listId ? { ...list, ...changes } : list)
         this.setState(state => ({
             lists: state.lists.map(apply),
@@ -728,6 +895,20 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
         try {
             await api.updateList(listId, changes)
+            if (before) {
+                // Les mêmes champs, avec leurs anciennes valeurs (changer de groupe de listes : aussi la place)
+                const undo: ListChanges = {}
+                for (const key of Object.keys(changes) as Array<keyof ListChanges>) {
+                    if (changes[key] !== undefined) Object.assign(undo, { [key]: before[key] })
+                }
+                if (changes.folder_id !== undefined) undo.position = this.listIndex(before)
+                this.remember({
+                    label: 'Modifier la liste',
+                    mergeKey: `list:${listId}:${Object.keys(changes).join()}`,
+                    undo: async () => { await api.updateList(listId, undo) },
+                    redo: async () => { await api.updateList(listId, changes) },
+                })
+            }
         } catch (error) {
             this.handleError(error)
         }
@@ -772,6 +953,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     toggleTask = async (task: Task): Promise<void> => {
         const done = !task.done
+        // Cocher coche les sous-tâches : on note leur état pour pouvoir le remettre
+        const before = this.taskSnapshots([task.id, ...(done ? this.subtasksEverywhere(task.id).map(t => t.id) : [])])
         this.updateBoards(board => setDone(board, task.id, done)) // Cocher coche aussi les sous-tâches
         this.updateDue(tasks => tasks.map(t => (t.id === task.id || (done && t.parent_id === task.id) ? { ...t, done } : t)))
 
@@ -784,6 +967,11 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         try {
             const saved = await api.updateTask(task.id, { done })
             this.updateBoards(board => replaceTask(board, saved))
+            this.remember({
+                label: done ? 'Cocher la tâche' : 'Décocher la tâche',
+                undo: () => this.restoreTasks(before, ['done']),
+                redo: async () => { await api.updateTask(task.id, { done }) },
+            })
         } catch (error) {
             this.handleError(error)
             void this.reloadBoard()
@@ -883,6 +1071,17 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     /** Échap → vide la sélection. Suppr / ⌫ → supprime les tâches sélectionnées (sauf dans un champ). */
     onDocumentKeyDown = (event: KeyboardEvent): void => {
+        // Cmd/Ctrl+Z : annuler ; Cmd/Ctrl+Maj+Z ou Ctrl+Y : rétablir (étape 12)
+        const key = event.key.toLowerCase()
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === 'z' || (key === 'y' && event.ctrlKey))) {
+            const target = event.target
+            if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return // Annule la frappe, pas une action
+            if (this.state.settingsOpen || this.state.adminOpen || document.querySelector('.ConfirmDialog-backdrop')) return
+            event.preventDefault()
+            if (key === 'y' || event.shiftKey) this.onRedo()
+            else this.onUndo()
+            return
+        }
         if (this.state.taskMenu && event.key === 'Escape') {
             this.closeTaskMenu()
             return
@@ -927,6 +1126,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         const confirmed = await confirmDialog.ask(message)
         this.confirmingDelete = false
         if (!confirmed) return
+        const before = await this.deletionSnapshots(gone) // Avant que l'écran ne les retire
 
         this.setState(state => ({
             selectedTaskIds: state.selectedTaskIds.filter(id => !gone.includes(id)),
@@ -936,6 +1136,11 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         this.updateDue(tasks => tasks.filter(t => !gone.includes(t.id)))
         try {
             await Promise.all(roots.map(id => api.deleteTask(id)))
+            this.remember({
+                label: tasksLabel('Supprimer', ids.length),
+                undo: () => this.recreateTasks(before),
+                redo: async () => { await Promise.all(roots.map(id => api.deleteTask(id))) },
+            })
         } catch (error) {
             this.handleError(error)
             void this.reloadBoard()
@@ -947,10 +1152,20 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         try {
             const task = await api.createTask(groupId, title)
             this.updateBoards(board => appendTask(board, task))
+            this.rememberCreated(task)
             void this.refreshLists()
         } catch (error) {
             this.handleError(error)
         }
+    }
+
+    /** Annuler une création = supprimer la tâche ; rétablir = la recréer avec le même id. */
+    private rememberCreated(task: Task): void {
+        this.remember({
+            label: 'Ajouter la tâche',
+            undo: () => api.deleteTask(task.id),
+            redo: () => this.recreateTasks([task]),
+        })
     }
 
     /** Nouvelle sous-tâche (champ de l'overlay), à la fin des sous-tâches de parent. */
@@ -978,6 +1193,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         try {
             const task = await api.createTask(parent.group_id, title, null, parent.id)
             this.updateBoards(board => appendTask(board, task))
+            this.rememberCreated(task)
             void this.refreshLists()
         } catch (error) {
             this.handleError(error)
@@ -1170,6 +1386,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         const fromOtherList = tasks.some(task => boardWithTask(boards, task.id)?.list.id !== target.list.id)
 
         // Une requête après l'autre : chaque position suppose que les précédentes sont déjà faites
+        const before = this.taskSnapshots(movedIds)
+        const sent: Array<[string, TaskChanges]> = []
         try {
             for (let i = 0; i < tasks.length; i++) {
                 const changes: TaskChanges = { position: positions[i] }
@@ -1177,7 +1395,13 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
                 // Le groupe d'une sous-tâche est celui de son parent : on ne l'envoie que pour une tâche normale
                 if (tasks[i].group_id !== groupId && parentId === null) changes.group_id = groupId
                 await api.updateTask(tasks[i].id, changes)
+                sent.push([tasks[i].id, changes])
             }
+            this.remember({
+                label: tasksLabel('Déplacer', tasks.length),
+                undo: () => this.restoreTasks(before, ['position']),
+                redo: () => this.sendAll(sent),
+            })
         } catch (error) {
             this.handleError(error)
         }
@@ -1220,11 +1444,19 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
             this.updateBoards(board => leaving.reduce((b, task) => deleteTaskAndSubtasks(b, task.id), board))
 
             // Une requête après l'autre : chacune arrive à la fin, l'ordre est gardé
+            const before = this.taskSnapshots(tasks.map(task => task.id))
+            const sent: Array<[string, TaskChanges]> = []
             for (const task of tasks) {
                 const changes: TaskChanges = { group_id: groupId }
                 if (task.parent_id !== null) changes.parent_id = null
                 await api.updateTask(task.id, changes)
+                sent.push([task.id, changes])
             }
+            this.remember({
+                label: `${tasksLabel('Déplacer', tasks.length)} vers « ${target.list.name} »`,
+                undo: () => this.restoreTasks(before, ['position']),
+                redo: () => this.sendAll(sent),
+            })
         } catch (error) {
             this.handleError(error)
         }
@@ -1245,12 +1477,20 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     }
 
     renameGroup = async (groupId: string, name: string): Promise<void> => {
+        const oldName = this.boards().flatMap(board => board.groups).find(g => g.id === groupId)?.name
         this.updateBoards(board => ({
             ...board,
             groups: board.groups.map(g => (g.id === groupId ? { ...g, name } : g)),
         }))
         try {
             await api.renameGroup(groupId, name)
+            if (oldName !== undefined && oldName !== name) {
+                this.remember({
+                    label: 'Renommer le groupe',
+                    undo: async () => { await api.renameGroup(groupId, oldName) },
+                    redo: async () => { await api.renameGroup(groupId, name) },
+                })
+            }
         } catch (error) {
             this.handleError(error)
             void this.reloadBoard()
@@ -1312,9 +1552,17 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     private async moveGroupToList(groupId: string, listId: string, position: number | null): Promise<void> {
         const group = this.boards().flatMap(board => board.groups).find(g => g.id === groupId)
         if (!group) return
+        const from = this.boards().find(board => board.groups.some(g => g.id === groupId))
+        const oldIndex = from?.groups.findIndex(g => g.id === groupId) ?? 0
         this.updateBoards(board => sendGroupToList(board, group, listId, position))
         try {
             await api.moveGroupToList(groupId, listId, position)
+            const listName = this.state.lists.find(list => list.id === listId)?.name ?? ''
+            this.remember({
+                label: `Envoyer le groupe vers « ${listName} »`,
+                undo: async () => { await api.moveGroupToList(groupId, group.list_id, oldIndex) },
+                redo: async () => { await api.moveGroupToList(groupId, listId, position) },
+            })
         } catch (error) {
             this.handleError(error)
             void this.reloadBoard()
@@ -1328,11 +1576,17 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     /** Optimiste : l'écran d'abord (toutes les moitiés), puis le serveur. */
     private async moveGroup(groupId: string, position: number): Promise<void> {
+        const oldIndex = this.boards().find(board => board.groups.some(g => g.id === groupId))?.groups.findIndex(g => g.id === groupId) ?? 0
         this.updateBoards(board => (
             board.groups.some(group => group.id === groupId) ? { ...board, groups: moveGroupTo(board.groups, groupId, position) } : board
         ))
         try {
             await api.moveGroup(groupId, position)
+            this.remember({
+                label: 'Déplacer le groupe',
+                undo: async () => { await api.moveGroup(groupId, oldIndex) },
+                redo: async () => { await api.moveGroup(groupId, position) },
+            })
         } catch (error) {
             this.handleError(error)
             void this.reloadBoard()
@@ -1388,6 +1642,9 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     // =========================================================================
 
     private async updateTask(taskId: string, changes: TaskChanges): Promise<void> {
+        const fields = changedFields(changes)
+        const before = this.taskSnapshots([taskId, ...(changes.done ? this.subtasksEverywhere(taskId).map(t => t.id) : [])])
+
         // Changement de groupe : la tâche part tout de suite à la fin du nouveau groupe
         if (changes.group_id) {
             const groupId = changes.group_id
@@ -1407,6 +1664,13 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         try {
             const saved = await api.updateTask(taskId, changes)
             this.updateBoards(board => replaceTask(board, saved))
+            // Frappes de suite dans le même champ (notes…) : une seule entrée
+            this.remember({
+                label: 'Modifier la tâche',
+                mergeKey: `task:${taskId}:${fields.join()}`,
+                undo: () => this.restoreTasks(before, fields),
+                redo: async () => { await api.updateTask(taskId, changes) },
+            })
             // Listes intelligentes : on garde la liste et le groupe d'origine, on met à jour le reste
             this.updateDue(tasks => tasks.map(t => (t.id === saved.id ? { ...t, ...saved } : t)))
             if (changes.done !== undefined || changes.due_date !== undefined) void this.refreshLists()
@@ -1417,11 +1681,17 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     }
 
     private async deleteTask(taskId: string): Promise<void> {
+        const before = await this.deletionSnapshots([taskId])
         this.setState({ openTask: null })
         this.updateBoards(board => deleteTaskAndSubtasks(board, taskId))
         this.updateDue(tasks => tasks.filter(t => t.id !== taskId && t.parent_id !== taskId))
         try {
             await api.deleteTask(taskId)
+            this.remember({
+                label: 'Supprimer la tâche',
+                undo: () => this.recreateTasks(before),
+                redo: () => api.deleteTask(taskId),
+            })
             void this.refreshLists()
         } catch (error) {
             this.handleError(error)

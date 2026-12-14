@@ -172,6 +172,24 @@ export class ApiClient {
         return this.request('POST', `/groups/${groupId}/tasks`, body)
     }
 
+    /**
+     * Recrée une tâche supprimée avec son id et ses champs, à sa place (annuler une suppression, étape 12).
+     * L'état « faite » n'est pas dans la création : Workspace le remet ensuite par un PATCH.
+     */
+    recreateTask(task: Task): Promise<Task> {
+        return this.request('POST', `/groups/${task.group_id}/tasks`, {
+            id: task.id,
+            title: task.title,
+            notes: task.notes,
+            due_date: task.due_date,
+            due_time: task.due_time,
+            urgency_id: task.urgency_id,
+            tags: task.tags,
+            parent_id: task.parent_id,
+            position: task.position,
+        })
+    }
+
     updateTask(taskId: string, changes: TaskChanges): Promise<Task> {
         return this.request('PATCH', `/tasks/${taskId}`, changes)
     }

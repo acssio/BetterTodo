@@ -1,5 +1,5 @@
 """
-Génère la collection Postman des données (étape 2b, complétée en 3c-2b, 3e, 7-3, 7-5, 8-4, 9-1 et 11-1).
+Génère la collection Postman des données (étape 2b, complétée en 3c-2b, 3e, 7-3, 7-5, 8-4, 9-1, 11-1 et 12).
 
 Usage, depuis la racine du projet :
     python3 api/tests/generer_collection_donnees.py api/tests/bettertodo-api-donnees.postman_collection.json
@@ -582,6 +582,32 @@ req("B ne peut pas prendre le groupe de A", "PATCH", "/groups/{{mvGroup}}", toke
 req("Supprimer la liste « Source »", "DELETE", "/lists/{{mvSource}}", tests=[status(204)])
 req("Supprimer la liste « Cible »", "DELETE", "/lists/{{mvTarget}}", tests=[status(204)])
 
+# --- Annuler une suppression (étape 12) : recréer une tâche avec son ancien id -----
+req("Liste « Annuler »", "POST", "/lists", body={"name": "Annuler"}, tests=[
+    status(201), J, "pm.collectionVariables.set('undoList', b.id);"])
+req("Son groupe par défaut", "GET", "/lists/{{undoList}}/board", tests=[
+    status(200), J, "pm.collectionVariables.set('undoGroup', b.groups[0].id);"])
+for title, var in (("Un", "undoA"), ("Deux", "undoB"), ("Trois", "undoC")):
+    req(f"Tâche « {title} »", "POST", "/groups/{{undoGroup}}/tasks", body={"title": title, "tags": ["annuler"]}, tests=[
+        status(201), J, f"pm.collectionVariables.set('{var}', b.id);"])
+req("Curseur avant la suppression", "GET", "/sync", tests=[
+    status(200), J, "pm.collectionVariables.set('cursorUndo', b.cursor);"])
+req("Supprimer « Deux »", "DELETE", "/tasks/{{undoB}}", tests=[status(204)])
+req("La suppression est notée", "GET", "/sync?since={{cursorUndo}}", tests=[
+    status(200), J, V, "pm.test('Deux supprimée', () => pm.expect(b.deleted.map(d => d.id)).to.include(v('undoB')));"])
+req("Recréer « Deux » avec son id, à sa place", "POST", "/groups/{{undoGroup}}/tasks",
+    body={"id": "{{undoB}}", "title": "Deux", "tags": ["annuler"], "position": 1}, tests=[
+        status(201), J, V,
+        "pm.test('même id', () => pm.expect(b.id).to.eql(v('undoB')));",
+        "pm.test('position 1', () => pm.expect(b.position).to.eql(1));"])
+req("Synchro : la tâche revient, la suppression est oubliée", "GET", "/sync?since={{cursorUndo}}", tests=[
+    status(200), J, V,
+    "pm.test('plus dans deleted', () => pm.expect(b.deleted.map(d => d.id)).to.not.include(v('undoB')));",
+    "pm.test('dans tasks', () => pm.expect(b.tasks.map(t => t.id)).to.include(v('undoB')));"])
+req("Ordre retrouvé : Un, Deux, Trois", "GET", "/lists/{{undoList}}/board", tests=[
+    status(200), J, "pm.test('ordre', () => pm.expect(b.groups[0].tasks.map(t => t.title)).to.eql(['Un', 'Deux', 'Trois']));"])
+req("Supprimer la liste « Annuler »", "DELETE", "/lists/{{undoList}}", tests=[status(204)])
+
 # --- Ménage : l'admin supprime les deux comptes de test (et toutes leurs données) ---
 req("Admin supprime le compte A", "DELETE", "/admin/users/{{tokenId}}", token="adminToken", tests=[status(204)])
 req("Admin supprime le compte B", "DELETE", "/admin/users/{{tokenBId}}", token="adminToken", tests=[status(204)])
@@ -589,7 +615,7 @@ req("La session de B ne marche plus", "GET", "/lists", token="tokenB", tests=[st
 
 collection = {
     "info": {
-        "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4, 9-1 et 11-1)",
+        "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4, 9-1, 11-1 et 12)",
         "description": "Listes, groupes, tâches, tags, niveaux d'urgence, ordre et isolation entre utilisateurs. "
                        "À lancer dans l'ordre, avec --env-var adminEmail=… --env-var adminPassword=… "
                        "(voir docs/etapes/02b-api-donnees.md et 03e-admin-et-icones.md).",

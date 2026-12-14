@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4, 9-1 et 11-1)",
+    "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4, 9-1, 11-1 et 12)",
     "description": "Listes, groupes, tâches, tags, niveaux d'urgence, ordre et isolation entre utilisateurs. À lancer dans l'ordre, avec --env-var adminEmail=… --env-var adminPassword=… (voir docs/etapes/02b-api-donnees.md et 03e-admin-et-icones.md).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -6179,7 +6179,360 @@
       ]
     },
     {
-      "name": "202 Admin supprime le compte A",
+      "name": "202 Liste « Annuler »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/lists",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Annuler\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('undoList', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "203 Son groupe par défaut",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists/{{undoList}}/board",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('undoGroup', b.groups[0].id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "204 Tâche « Un »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{undoGroup}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Un\",\n  \"tags\": [\n    \"annuler\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('undoA', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "205 Tâche « Deux »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{undoGroup}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Deux\",\n  \"tags\": [\n    \"annuler\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('undoB', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "206 Tâche « Trois »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{undoGroup}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Trois\",\n  \"tags\": [\n    \"annuler\"\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('undoC', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "207 Curseur avant la suppression",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/sync",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('cursorUndo', b.cursor);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "208 Supprimer « Deux »",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/tasks/{{undoB}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "209 La suppression est notée",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/sync?since={{cursorUndo}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('Deux supprimée', () => pm.expect(b.deleted.map(d => d.id)).to.include(v('undoB')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "210 Recréer « Deux » avec son id, à sa place",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{undoGroup}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{undoB}}\",\n  \"title\": \"Deux\",\n  \"tags\": [\n    \"annuler\"\n  ],\n  \"position\": 1\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('même id', () => pm.expect(b.id).to.eql(v('undoB')));",
+              "pm.test('position 1', () => pm.expect(b.position).to.eql(1));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "211 Synchro : la tâche revient, la suppression est oubliée",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/sync?since={{cursorUndo}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('plus dans deleted', () => pm.expect(b.deleted.map(d => d.id)).to.not.include(v('undoB')));",
+              "pm.test('dans tasks', () => pm.expect(b.tasks.map(t => t.id)).to.include(v('undoB')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "212 Ordre retrouvé : Un, Deux, Trois",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists/{{undoList}}/board",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('ordre', () => pm.expect(b.groups[0].tasks.map(t => t.title)).to.eql(['Un', 'Deux', 'Trois']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "213 Supprimer la liste « Annuler »",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/lists/{{undoList}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "214 Admin supprime le compte A",
       "request": {
         "method": "DELETE",
         "url": "{{baseUrl}}/admin/users/{{tokenId}}",
@@ -6203,7 +6556,7 @@
       ]
     },
     {
-      "name": "203 Admin supprime le compte B",
+      "name": "215 Admin supprime le compte B",
       "request": {
         "method": "DELETE",
         "url": "{{baseUrl}}/admin/users/{{tokenBId}}",
@@ -6227,7 +6580,7 @@
       ]
     },
     {
-      "name": "204 La session de B ne marche plus",
+      "name": "216 La session de B ne marche plus",
       "request": {
         "method": "GET",
         "url": "{{baseUrl}}/lists",
