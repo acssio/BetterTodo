@@ -14,7 +14,7 @@ import { todayIso } from '../utils/dates'
 import { readCollapsed, toggleCollapsed, writeCollapsed } from '../utils/collapsed'
 import { AUTO_SCROLL, autoScrollSpeed, computeDropPlace, sideEdge, type DragState, type DropTarget } from '../utils/dragDrop'
 import { groupDropPosition, moveGroupTo, sendGroupToList, type GroupDrag } from '../utils/groupOrder'
-import { moveListTo, type ListPlace } from '../utils/sidebarOrder'
+import { currentIndex, moveFolderTo, moveListTo, type ListPlace } from '../utils/sidebarOrder'
 import { UndoHistory, changedFields, restoreChanges, restoreOrder, tasksLabel, type TaskField, type UndoEntry } from '../utils/undo'
 import { detectMobileLayout } from '../utils/mobileLayout'
 import { selectRange } from '../utils/selection'
@@ -712,7 +712,9 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
      */
     private async refreshLists(): Promise<void> {
         try {
-            this.setState({ lists: await api.getLists() })
+            // Les groupes de listes aussi : leurs positions sont comptées avec les listes hors groupe (13-2)
+            const [lists, folders] = await Promise.all([api.getLists(), api.getFolders()])
+            this.setState({ lists, folders })
         } catch (error) {
             this.handleError(error)
         }
@@ -761,7 +763,7 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     onCreateFolder = async (name: string): Promise<void> => {
         try {
-            const folder = await api.createFolder(name)
+            const folder = await api.createFolder(name) // À la fin du premier niveau (13-2)
             this.setState(state => ({ folders: [...state.folders, folder] }))
         } catch (error) {
             this.handleError(error)
@@ -782,17 +784,14 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     /** Place d'une liste parmi celles de son groupe de listes (pour la remettre en annulant). */
     private listIndex(list: TodoList): number {
-        return this.state.lists
-            .filter(l => l.folder_id === list.folder_id)
-            .sort((a, b) => a.position - b.position)
-            .findIndex(l => l.id === list.id)
+        return currentIndex(this.state.lists, this.state.folders, list.id) // Hors groupe : au premier niveau (13-3)
     }
 
     /** Liste glissée dans la barre latérale (11-3) : écran d'abord, puis le serveur. */
     onMoveList = async (listId: string, place: ListPlace): Promise<void> => {
         const list = this.state.lists.find(l => l.id === listId)
         const from = list ? { folder_id: list.folder_id, position: this.listIndex(list) } : null
-        this.setState(state => ({ lists: moveListTo(state.lists, listId, place) }))
+        this.setState(state => moveListTo(state.lists, state.folders, listId, place))
         try {
             await api.updateList(listId, { folder_id: place.folderId, position: place.position })
             if (from) {
@@ -810,8 +809,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
 
     /** Groupe de listes glissé dans la barre latérale (11-3). */
     onMoveFolder = async (folderId: string, position: number): Promise<void> => {
-        const oldIndex = this.state.folders.findIndex(f => f.id === folderId)
-        this.setState(state => ({ folders: moveGroupTo(state.folders, folderId, position) }))
+        const oldIndex = currentIndex(this.state.lists, this.state.folders, folderId) // Au premier niveau (13-3)
+        this.setState(state => moveFolderTo(state.lists, state.folders, folderId, position))
         try {
             await api.updateFolder(folderId, { position })
             this.remember({
@@ -821,12 +820,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
             })
         } catch (error) {
             this.handleError(error)
-            try {
-                this.setState({ folders: await api.getFolders() })
-            } catch {
-                // Déjà signalé
-            }
         }
+        void this.refreshLists() // Positions renumérotées par le serveur (listes et groupes de listes)
     }
 
     onRenameFolder = async (folderId: string, name: string): Promise<void> => {
@@ -850,10 +845,16 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
     onDeleteFolder = async (folder: Folder): Promise<void> => {
         if (!(await confirmDialog.ask(`Supprimer le groupe de listes « ${folder.name} » ? Ses listes sont gardées, hors groupe.`))) return
 
-        this.setState(state => ({
-            folders: state.folders.filter(f => f.id !== folder.id),
-            lists: state.lists.map(l => (l.folder_id === folder.id ? { ...l, folder_id: null } : l)),
-        }))
+        // Ses listes passent hors groupe et prennent sa place, dans leur ordre (comme le serveur, 13-2)
+        this.setState(state => {
+            const index = currentIndex(state.lists, state.folders, folder.id)
+            const inside = state.lists.filter(l => l.folder_id === folder.id).sort((a, b) => a.position - b.position)
+            let next = { lists: state.lists, folders: state.folders.filter(f => f.id !== folder.id) }
+            inside.forEach((list, i) => {
+                next = moveListTo(next.lists, next.folders, list.id, { folderId: null, position: index + i })
+            })
+            return next
+        })
         try {
             await api.deleteFolder(folder.id)
         } catch (error) {

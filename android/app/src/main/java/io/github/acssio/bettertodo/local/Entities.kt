@@ -46,7 +46,7 @@ data class ListEntity(
     val icon: String,        // Nom d'icône Lucide
     val defaultView: String, // "columns" ou "sections"
     val showDone: Boolean,
-    val position: Int,       // Parmi les listes du même groupe de listes
+    val position: Int,       // Dans son groupe de listes ; hors groupe : au premier niveau, avec les groupes de listes (13-2)
     val createdAt: Long,
 )
 

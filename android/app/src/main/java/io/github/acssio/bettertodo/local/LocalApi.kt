@@ -170,7 +170,8 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
     override suspend fun folders(): List<Folder> = dao.folders().map { it.toFolder() }
 
     override suspend fun createFolder(name: String): Folder {
-        val folder = FolderEntity(newId(), cleanName(name, "Le nom"), nextPosition(dao.folders().map { it.position }), createdAt = now())
+        // À la fin du premier niveau, après les listes hors groupe et les autres groupes de listes (13-2)
+        val folder = FolderEntity(newId(), cleanName(name, "Le nom"), TopLevel.end(topLevel()), createdAt = now())
         db.withTransaction {
             dao.insertFolder(folder)
             record("POST", "/folders", buildJsonObject {
@@ -204,8 +205,7 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
     override suspend fun moveFolder(folderId: String, position: Int) {
         dao.folder(folderId) ?: throw notFound()
         db.withTransaction {
-            val ids = Ordering.move(dao.folders().map { it.id }, folderId, position)
-            ids.forEachIndexed { index, id -> dao.setFolderPosition(id, index) }
+            moveTopLevel(folderId, position)
             record("PATCH", "/folders/$folderId", buildJsonObject { put("position", position) })
         }
     }
@@ -213,8 +213,24 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
     override suspend fun deleteFolder(folderId: String) {
         dao.folder(folderId) ?: throw notFound()
         db.withTransaction {
-            dao.deleteFolder(folderId) // Ses listes passent hors groupe (SET_NULL)
+            // Ses listes passent hors groupe (SET_NULL) et prennent sa place, dans leur ordre (comme le serveur, 13-2)
+            val index = topLevel().indexOfFirst { it.id == folderId }
+            val inside = dao.listsIn(folderId).map { it.id }
+            dao.deleteFolder(folderId)
+            inside.forEachIndexed { i, listId -> moveTopLevel(listId, index + i) }
             record("DELETE", "/folders/$folderId")
+        }
+    }
+
+    /** Premier niveau (13-2) : listes hors groupe et groupes de listes, dans leur ordre commun. */
+    private suspend fun topLevel(): List<TopItem> = TopLevel.of(dao.listsIn(null), dao.folders())
+
+    /** Comme moveTopLevel du serveur : place id à l'index position, puis renumérote 0, 1, 2… les deux tables. */
+    private suspend fun moveTopLevel(id: String, position: Int) {
+        val items = topLevel()
+        val folderIds = items.filter { it.isFolder }.map { it.id }.toSet()
+        Ordering.move(items.map { it.id }, id, position).forEachIndexed { index, itemId ->
+            if (itemId in folderIds) dao.setFolderPosition(itemId, index) else dao.setListPosition(itemId, index)
         }
     }
 
@@ -236,7 +252,8 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
             icon = DEFAULT_LIST_ICON,
             defaultView = profile.defaultView,
             showDone = false, // Tâches faites masquées par défaut (migration 008)
-            position = nextPosition(dao.listsIn(folderId).map { it.position }),
+            // Hors groupe : à la fin du premier niveau (13-2) ; dans un groupe de listes : à la fin de celui-ci
+            position = if (folderId == null) TopLevel.end(topLevel()) else nextPosition(dao.listsIn(folderId).map { it.position }),
             createdAt = now(),
         )
         val group = GroupEntity(newId(), list.id, DEFAULT_GROUP_NAME.getValue(profile.language), 0, now())
@@ -280,8 +297,12 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
             dao.updateList(list)
             if (folderChanged || "position" in fields) {
                 val position = fields.int("position") ?: Ordering.END
-                val ids = Ordering.move(dao.listsIn(list.folderId).map { it.id }, list.id, position)
-                ids.forEachIndexed { index, id -> dao.setListPosition(id, index) }
+                if (list.folderId == null) {
+                    moveTopLevel(list.id, position) // Premier niveau, avec les groupes de listes (13-2)
+                } else {
+                    val ids = Ordering.move(dao.listsIn(list.folderId).map { it.id }, list.id, position)
+                    ids.forEachIndexed { index, id -> dao.setListPosition(id, index) }
+                }
             }
             record("PATCH", "/lists/$listId", changes.toJson())
         }

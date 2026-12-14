@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,11 +32,73 @@ type folder struct {
 
 const folderSelect = `SELECT id, name, position, collapsed FROM list_folders`
 
-// Les groupes de listes sont ordonnés entre eux, par utilisateur ($1)
-var folderOrdering = ordering{
-	table:    "list_folders",
-	column:   "position",
-	siblings: `SELECT id FROM list_folders WHERE user_id = $1 ORDER BY position, created_at`,
+// Premier niveau de la barre latérale (13-2) : les listes hors groupe et les groupes de listes
+// partagent un seul ordre (0, 1, 2…), par utilisateur ($1). À égalité, les listes d'abord
+// (c'était l'affichage avant 13-2).
+const sqlTopLevel = `
+	SELECT id, kind FROM (
+		SELECT id, 'list' AS kind, position, created_at FROM lists WHERE user_id = $1 AND folder_id IS NULL
+		UNION ALL
+		SELECT id, 'folder' AS kind, position, created_at FROM list_folders WHERE user_id = $1
+	) top
+	ORDER BY position, kind DESC, created_at`
+
+// sqlTopLevelEnd : la position « à la fin » du premier niveau ($1 = utilisateur)
+const sqlTopLevelEnd = `
+	(SELECT COALESCE(MAX(position) + 1, 0) FROM (
+		SELECT position FROM lists WHERE user_id = $1 AND folder_id IS NULL
+		UNION ALL
+		SELECT position FROM list_folders WHERE user_id = $1
+	) top)`
+
+// topLevelItem : une liste hors groupe ou un groupe de listes
+type topLevelItem struct {
+	ID   string
+	Kind string // "list" ou "folder"
+}
+
+// moveTopLevel fait comme ordering.move, mais sur le premier niveau, qui mélange deux tables :
+// place movedID à l'index position (une position trop grande = à la fin), puis renumérote 0, 1, 2…
+func moveTopLevel(ctx context.Context, tx pgx.Tx, userID, movedID string, position int) error {
+	rows, err := tx.Query(ctx, sqlTopLevel, userID)
+	if err != nil {
+		return err
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[topLevelItem])
+	if err != nil {
+		return err
+	}
+
+	// Retire l'élément déplacé… (s'il n'est pas au premier niveau, on renumérote seulement)
+	var moved *topLevelItem
+	others := make([]topLevelItem, 0, len(items))
+	for _, item := range items {
+		if item.ID == movedID {
+			moved = &item
+		} else {
+			others = append(others, item)
+		}
+	}
+
+	// …puis le réinsère à la bonne place
+	ordered := others
+	if moved != nil {
+		position = max(0, min(position, len(others)))
+		ordered = slices.Insert(others, position, *moved)
+	}
+
+	// Renumérote seulement les lignes qui changent (évite de toucher updated_at pour rien)
+	for index, item := range ordered {
+		table := "lists"
+		if item.Kind == "folder" {
+			table = "list_folders"
+		}
+		sql := "UPDATE " + table + " SET position = $1 WHERE id = $2 AND position <> $1"
+		if _, err := tx.Exec(ctx, sql, index, item.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func scanFolder(row pgx.Row) (folder, error) {
@@ -101,15 +165,14 @@ func (h *FolderHandler) Create(w http.ResponseWriter, r *http.Request) {
 		var id string
 		err := tx.QueryRow(ctx,
 			`INSERT INTO list_folders (id, user_id, name, position)
-			 VALUES (COALESCE($3::uuid, gen_random_uuid()), $1, $2,
-			         (SELECT COALESCE(MAX(position) + 1, 0) FROM list_folders WHERE user_id = $1))
+			 VALUES (COALESCE($3::uuid, gen_random_uuid()), $1, $2, `+sqlTopLevelEnd+`)
 			 RETURNING id`, userID, name, req.ID).Scan(&id)
 		if err != nil {
 			return err
 		}
 
 		if req.Position != nil {
-			if err := folderOrdering.move(ctx, tx, []any{userID}, id, *req.Position); err != nil {
+			if err := moveTopLevel(ctx, tx, userID, id, *req.Position); err != nil {
 				return err
 			}
 		}
@@ -174,7 +237,7 @@ func (h *FolderHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if req.Position.Set {
-			return folderOrdering.move(ctx, tx, []any{auth.UserID(ctx)}, id, *req.Position.Value)
+			return moveTopLevel(ctx, tx, auth.UserID(ctx), id, *req.Position.Value)
 		}
 		return nil
 	})
@@ -203,11 +266,37 @@ func (h *FolderHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID := auth.UserID(ctx)
 	found := false
 	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
+		// Place du groupe de listes au premier niveau, et ses listes dans l'ordre (13-2)
+		rows, err := tx.Query(ctx, sqlTopLevel, userID)
+		if err != nil {
+			return err
+		}
+		top, err := pgx.CollectRows(rows, pgx.RowToStructByPos[topLevelItem])
+		if err != nil {
+			return err
+		}
+		index := slices.IndexFunc(top, func(item topLevelItem) bool { return item.ID == id })
+		rows, err = tx.Query(ctx, `SELECT id FROM lists WHERE folder_id = $1 AND user_id = $2 ORDER BY position, created_at`, id, userID)
+		if err != nil {
+			return err
+		}
+		lists, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+
 		result, err := tx.Exec(ctx, `DELETE FROM list_folders WHERE id = $1 AND user_id = $2`, id, userID)
 		if err != nil || result.RowsAffected() == 0 {
 			return err
 		}
 		found = true
+
+		// Ses listes passent hors groupe (ON DELETE SET NULL) et prennent sa place, dans leur ordre
+		for i, listID := range lists {
+			if err := moveTopLevel(ctx, tx, userID, listID, index+i); err != nil {
+				return err
+			}
+		}
 		return recordDeletion(ctx, tx, userID, entityFolder, id) // Pour les autres appareils (8-4)
 	})
 	if err != nil {

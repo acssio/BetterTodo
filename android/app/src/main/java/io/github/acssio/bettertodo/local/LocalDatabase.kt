@@ -27,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SyncStateEntity::class,
         SmartListEntity::class,
     ],
-    version = 5, // 2 : file d'attente de la synchronisation ; 3 : email du compte (8-5) ; 4 : listes intelligentes (8-6) ; 5 : sous-tâches (9-4)
+    version = 6, // 2 : file d'attente de la synchronisation ; 3 : email du compte (8-5) ; 4 : listes intelligentes (8-6) ; 5 : sous-tâches (9-4) ; 6 : premier niveau commun (13-2)
     exportSchema = false,
 )
 abstract class LocalDatabase : RoomDatabase() {
@@ -80,6 +80,26 @@ abstract class LocalDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Premier niveau commun (13-2, comme la migration 014 du serveur) : listes hors groupe et groupes
+         * de listes renumérotés ensemble, d'abord les listes, puis les groupes de listes (l'affichage d'avant).
+         * Pas de table changée : seulement des positions. Fait en Kotlin, car SQLite n'a pas de fonctions
+         * de fenêtre (ROW_NUMBER) avant Android 11.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                fun ids(sql: String): List<String> = db.query(sql).use { cursor ->
+                    buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+                }
+                val lists = ids("SELECT id FROM lists WHERE folderId IS NULL ORDER BY position, createdAt")
+                val folders = ids("SELECT id FROM folders ORDER BY position, createdAt")
+                lists.forEachIndexed { index, id -> db.execSQL("UPDATE lists SET position = ? WHERE id = ?", arrayOf<Any>(index, id)) }
+                folders.forEachIndexed { index, id ->
+                    db.execSQL("UPDATE folders SET position = ? WHERE id = ?", arrayOf<Any>(lists.size + index, id))
+                }
+            }
+        }
+
         @Volatile
         private var instance: LocalDatabase? = null
 
@@ -87,7 +107,7 @@ abstract class LocalDatabase : RoomDatabase() {
         fun get(context: Context): LocalDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(context.applicationContext, LocalDatabase::class.java, "bettertodo.db")
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

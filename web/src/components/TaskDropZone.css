@@ -17,23 +17,53 @@
     margin-left: 42px;
 }
 
-/* Groupe glissé par son en-tête (10-3) : estompé, et trait bleu sur le bord où il ira */
+/* Groupe glissé par son en-tête (10-3) : estompé.
+   Ligne bleue là où il ira, au milieu de l'espace de 16 px entre deux groupes (13-1),
+   avec le même style que la ligne de dépôt d'une tâche */
 .group-dragging {
     opacity: 0.4;
 }
 
-.board-column.group-drop-before {
-    box-shadow: -6px 0 0 -3px var(--accent);
+.board-column,
+.section {
+    position: relative; /* Pour placer la ligne */
 }
 
-.board-column.group-drop-after {
-    box-shadow: 6px 0 0 -3px var(--accent);
+.group-drop-before::before,
+.group-drop-after::after {
+    content: '';
+    position: absolute;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
 }
 
-.section.group-drop-before {
-    box-shadow: 0 -6px 0 -3px var(--accent);
+.board-column.group-drop-before::before,
+.board-column.group-drop-after::after {
+    top: 0;
+    bottom: 0;
+    width: 3px;
 }
 
-.section.group-drop-after {
-    box-shadow: 0 6px 0 -3px var(--accent);
+.board-column.group-drop-before::before {
+    left: -9.5px;
+}
+
+.board-column.group-drop-after::after {
+    right: -9.5px;
+}
+
+.section.group-drop-before::before,
+.section.group-drop-after::after {
+    left: 4px;
+    right: 4px;
+    height: 3px;
+}
+
+.section.group-drop-before::before {
+    top: -10.5px; /* 16 px d'espace, moins la bordure de 1 px */
+}
+
+.section.group-drop-after::after {
+    bottom: -10.5px;
 }

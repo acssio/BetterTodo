@@ -19,6 +19,7 @@ import io.github.acssio.bettertodo.local.SmartListEntity
 import io.github.acssio.bettertodo.local.SmartMatch
 import io.github.acssio.bettertodo.local.SyncStateEntity
 import io.github.acssio.bettertodo.local.TagEntity
+import io.github.acssio.bettertodo.local.TopLevel
 import io.github.acssio.bettertodo.local.TaskEntity
 import io.github.acssio.bettertodo.local.TaskTagEntity
 import io.github.acssio.bettertodo.local.UrgencyEntity
@@ -401,16 +402,8 @@ class SyncEngine(private val db: LocalDatabase, val local: LocalApi, private val
                 put("name", tag.name)
             })
         }
-        for (folder in dao.folders()) {
-            op("POST", "/folders", buildJsonObject {
-                put("id", folder.id)
-                put("name", folder.name)
-            })
-            if (folder.collapsed) op("PATCH", "/folders/${folder.id}", buildJsonObject { put("collapsed", true) })
-        }
-        // Hors groupe d'abord, puis groupe de listes par groupe de listes
-        val lists = dao.lists().sortedWith(compareBy({ it.folderId != null }, { it.position }))
-        for (list in lists) {
+        // Une liste, ses groupes et ses tâches
+        suspend fun sendList(list: ListEntity) {
             val groups = dao.groupsOf(list.id)
             op("POST", "/lists", buildJsonObject {
                 put("id", list.id)
@@ -448,6 +441,24 @@ class SyncEngine(private val db: LocalDatabase, val local: LocalApi, private val
                 }
             }
         }
+        // Le premier niveau dans son ordre commun (13-2), puis les listes des groupes de listes :
+        // le serveur met chaque élément à la fin, l'ordre du téléphone est gardé
+        val allLists = dao.lists()
+        val folders = dao.folders().associateBy { it.id }
+        val listsById = allLists.associateBy { it.id }
+        for (item in TopLevel.of(allLists, folders.values.toList())) {
+            if (!item.isFolder) {
+                sendList(listsById.getValue(item.id))
+                continue
+            }
+            val folder = folders.getValue(item.id)
+            op("POST", "/folders", buildJsonObject {
+                put("id", folder.id)
+                put("name", folder.name)
+            })
+            if (folder.collapsed) op("PATCH", "/folders/${folder.id}", buildJsonObject { put("collapsed", true) })
+        }
+        for (list in allLists.filter { it.folderId != null }.sortedBy { it.position }) sendList(list)
         for (smart in dao.smartLists()) {
             op("POST", "/smart-lists", buildJsonObject {
                 put("id", smart.id)
