@@ -13,7 +13,7 @@ import {
 import { todayIso } from '../utils/dates'
 import { readCollapsed, toggleCollapsed, writeCollapsed } from '../utils/collapsed'
 import { AUTO_SCROLL, autoScrollSpeed, computeDropPlace, sideEdge, type DragState, type DropTarget } from '../utils/dragDrop'
-import { groupDropPosition, moveGroupTo, type GroupDrag } from '../utils/groupOrder'
+import { groupDropPosition, moveGroupTo, sendGroupToList, type GroupDrag } from '../utils/groupOrder'
 import { detectMobileLayout } from '../utils/mobileLayout'
 import { selectRange } from '../utils/selection'
 import { customSmartId, isBuiltInSmart, isSmart, smartSections, SMART_TODAY } from '../utils/smartLists'
@@ -1230,10 +1230,12 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         }
     }
 
-    // --- Déplacer un groupe (10-3) ------------------------------------------------
+    // --- Déplacer un groupe (10-3, 11-2) ------------------------------------------
     //
     // On glisse l'en-tête du groupe (glisser-déposer HTML5, ordinateur seulement) ; TaskDropZone
     // dit quel groupe est survolé et de quel côté (setGroupDropTarget), dropGroup le range.
+    // Il peut changer de liste (11-2) : groupe survolé dans l'autre moitié de la vue scindée,
+    // ou liste de la barre latérale (onGroupDropOnList, à la fin de la liste).
 
     startGroupDrag = (group: BoardGroup, listId: string): void => {
         // setTimeout : laisse le navigateur faire sa « photo » de l'en-tête avant d'estomper le groupe
@@ -1257,11 +1259,44 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
         this.setState({ groupDrag: null })
         if (!drag || drag.overId === null) return
 
-        const board = this.state.panes.map(pane => pane.board).find(b => b?.list.id === drag.listId)
+        // Le board du groupe survolé : celui du groupe glissé, ou l'autre moitié de la vue scindée
+        const board = this.boards().find(b => b.groups.some(group => group.id === drag.overId))
         if (!board) return
         const ids = board.groups.map(group => group.id)
         const position = groupDropPosition(ids, drag.groupId, drag.overId, drag.after)
-        if (position !== ids.indexOf(drag.groupId)) void this.moveGroup(drag.groupId, position)
+        if (board.list.id !== drag.listId) {
+            void this.moveGroupToList(drag.groupId, board.list.id, position)
+        } else if (position !== ids.indexOf(drag.groupId)) {
+            void this.moveGroup(drag.groupId, position)
+        }
+    }
+
+    /** Groupe déposé sur une liste de la barre latérale (11-2) : à la fin de cette liste. */
+    onGroupDropOnList = (listId: string): void => {
+        const drag = this.state.groupDrag
+        this.setState({ groupDrag: null })
+        if (drag && drag.listId !== listId) void this.moveGroupToList(drag.groupId, listId, null)
+    }
+
+    /**
+     * Envoie un groupe, avec ses tâches, dans une autre liste (11-2), à position ou à la fin (null).
+     * Optimiste : il quitte son board et arrive dans celui de la liste si elle est affichée.
+     */
+    private async moveGroupToList(groupId: string, listId: string, position: number | null): Promise<void> {
+        const group = this.boards().flatMap(board => board.groups).find(g => g.id === groupId)
+        if (!group) return
+        this.updateBoards(board => sendGroupToList(board, group, listId, position))
+        try {
+            await api.moveGroupToList(groupId, listId, position)
+        } catch (error) {
+            this.handleError(error)
+            void this.reloadBoard()
+        }
+        void this.refreshLists() // Compteurs des deux listes
+        // Listes intelligentes affichées : leurs tâches montrent le nom de la liste d'origine
+        for (const pane of this.state.panes) {
+            if (isSmart(pane.listId)) void this.reloadBoard(pane.listId)
+        }
     }
 
     /** Optimiste : l'écran d'abord (toutes les moitiés), puis le serveur. */
@@ -1675,6 +1710,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
                 onListDragEnd={this.onListDragEnd}
                 taskDragging={this.state.drag !== null}
                 onTaskDrop={this.onTaskDropOnList}
+                groupDragListId={this.state.groupDrag?.listId ?? null}
+                onGroupDrop={this.onGroupDropOnList}
                 onToggleFolder={this.onToggleFolder}
                 onCreateList={this.onCreateList}
                 onCreateFolder={this.onCreateFolder}

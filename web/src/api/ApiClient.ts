@@ -154,6 +154,11 @@ export class ApiClient {
         return this.request('PATCH', `/groups/${groupId}`, { position })
     }
 
+    /** Envoie un groupe (et ses tâches) dans une autre liste : à la fin, ou à position (11-1). */
+    moveGroupToList(groupId: string, listId: string, position: number | null): Promise<Group> {
+        return this.request('PATCH', `/groups/${groupId}`, position === null ? { list_id: listId } : { list_id: listId, position })
+    }
+
     deleteGroup(groupId: string): Promise<void> {
         return this.request('DELETE', `/groups/${groupId}`)
     }

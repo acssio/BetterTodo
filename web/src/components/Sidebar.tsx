@@ -28,7 +28,9 @@ interface SidebarProps {
     onListDragStart: (listId: string) => void                // Glisser une liste vers la zone principale
     onListDragEnd: () => void
     taskDragging: boolean                   // Une tâche est glissée : les listes acceptent le dépôt (10-4)
+    groupDragListId: string | null          // Un groupe est glissé (sa liste) : les autres listes acceptent le dépôt (11-2)
     onTaskDrop: (listId: string) => void    // Tâche(s) déposée(s) sur une liste : fin de son premier groupe
+    onGroupDrop: (listId: string) => void   // Groupe déposé sur une liste : à la fin de cette liste (11-2)
     onToggleFolder: (folder: Folder) => void
     onCreateList: (name: string, folderId: string | null) => Promise<void>
     onCreateFolder: (name: string) => Promise<void>
@@ -317,10 +319,16 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
      * Une liste : icône, nom, nombre de tâches à faire (nom en info-bulle en mode compact).
      * Au survol, un crayon remplace le nombre : il ouvre « Modifier la liste ».
      */
-    // --- Déposer une tâche sur une liste (10-4) ---------------------------------
+    // --- Déposer une tâche (10-4) ou un groupe (11-2) sur une liste -----------------
+
+    /** Cette liste accepte-t-elle ce qui est glissé ? Un groupe : pas sur sa propre liste. */
+    private acceptsDrop(listId: string): boolean {
+        const { groupDragListId } = this.props
+        return this.props.taskDragging || (groupDragListId !== null && groupDragListId !== listId)
+    }
 
     private onTaskDragOver(event: React.DragEvent<HTMLElement>, listId: string): void {
-        if (!this.props.taskDragging) return // Une liste glissée, un fichier… : pas pour ici
+        if (!this.acceptsDrop(listId)) return // Une liste glissée, un fichier… : pas pour ici
         event.preventDefault()               // Sans ça, le navigateur refuse le dépôt
         event.dataTransfer.dropEffect = 'move'
         if (this.state.taskDropListId !== listId) this.setState({ taskDropListId: listId })
@@ -333,10 +341,11 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
     }
 
     private onTaskDropped(event: React.DragEvent<HTMLElement>, listId: string): void {
-        if (!this.props.taskDragging) return
+        if (!this.acceptsDrop(listId)) return
         event.preventDefault()
         this.setState({ taskDropListId: null })
-        this.props.onTaskDrop(listId)
+        if (this.props.taskDragging) this.props.onTaskDrop(listId)
+        else this.props.onGroupDrop(listId)
     }
 
     private renderList(list: TodoList, indented: boolean): React.ReactNode {
@@ -344,7 +353,7 @@ export class Sidebar extends React.Component<SidebarProps, SidebarState> {
         if (indented) classes.push('indented')
         if (list.id === this.props.selectedListId) classes.push('active')
         if (list.id === this.props.secondaryListId) classes.push('open-side')
-        if (this.props.taskDragging && list.id === this.state.taskDropListId) classes.push('task-drop')
+        if (this.acceptsDrop(list.id) && list.id === this.state.taskDropListId) classes.push('task-drop')
 
         return (
             <div key={list.id} className="sidebar-row">
