@@ -14,6 +14,7 @@ import { todayIso } from '../utils/dates'
 import { readCollapsed, toggleCollapsed, writeCollapsed } from '../utils/collapsed'
 import { AUTO_SCROLL, autoScrollSpeed, computeDropPlace, sideEdge, type DragState, type DropTarget } from '../utils/dragDrop'
 import { groupDropPosition, moveGroupTo, sendGroupToList, type GroupDrag } from '../utils/groupOrder'
+import { moveListTo, type ListPlace } from '../utils/sidebarOrder'
 import { detectMobileLayout } from '../utils/mobileLayout'
 import { selectRange } from '../utils/selection'
 import { customSmartId, isBuiltInSmart, isSmart, smartSections, SMART_TODAY } from '../utils/smartLists'
@@ -641,6 +642,32 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
             if (this.state.mobile) this.showMobileList()
         } catch (error) {
             this.handleError(error)
+        }
+    }
+
+    /** Liste glissée dans la barre latérale (11-3) : écran d'abord, puis le serveur. */
+    onMoveList = async (listId: string, place: ListPlace): Promise<void> => {
+        this.setState(state => ({ lists: moveListTo(state.lists, listId, place) }))
+        try {
+            await api.updateList(listId, { folder_id: place.folderId, position: place.position })
+        } catch (error) {
+            this.handleError(error)
+        }
+        void this.refreshLists() // Positions renumérotées par le serveur
+    }
+
+    /** Groupe de listes glissé dans la barre latérale (11-3). */
+    onMoveFolder = async (folderId: string, position: number): Promise<void> => {
+        this.setState(state => ({ folders: moveGroupTo(state.folders, folderId, position) }))
+        try {
+            await api.updateFolder(folderId, { position })
+        } catch (error) {
+            this.handleError(error)
+            try {
+                this.setState({ folders: await api.getFolders() })
+            } catch {
+                // Déjà signalé
+            }
         }
     }
 
@@ -1712,6 +1739,8 @@ export class Workspace extends React.Component<WorkspaceProps, WorkspaceState> i
                 onTaskDrop={this.onTaskDropOnList}
                 groupDragListId={this.state.groupDrag?.listId ?? null}
                 onGroupDrop={this.onGroupDropOnList}
+                onMoveList={this.onMoveList}
+                onMoveFolder={this.onMoveFolder}
                 onToggleFolder={this.onToggleFolder}
                 onCreateList={this.onCreateList}
                 onCreateFolder={this.onCreateFolder}
