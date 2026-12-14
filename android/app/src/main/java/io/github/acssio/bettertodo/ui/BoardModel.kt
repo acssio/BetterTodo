@@ -389,6 +389,27 @@ class BoardModel(
         }
     }
 
+    fun askMoveGroupToList(group: BoardGroup) {
+        dialog = ListDialog.MoveGroupToList(group)
+    }
+
+    /**
+     * Envoie un groupe, avec ses tâches, à la fin d'une autre liste (11-4). Optimiste :
+     * il quitte l'écran tout de suite ; les compteurs de l'accueil sont relus au retour.
+     */
+    fun moveGroupToList(group: BoardGroup, target: TodoList) {
+        dialog = null
+        val before = board ?: return
+        board = before.copy(groups = before.groups.filter { it.id != group.id })
+        scope.launch {
+            try {
+                api.moveGroupToList(group.id, target.id)
+            } catch (e: ApiError) {
+                handleFailure(e) { board = before }
+            }
+        }
+    }
+
     private fun deleteGroup(group: BoardGroup) {
         val before = board ?: return
         board = before.copy(groups = before.groups.filter { it.id != group.id })
@@ -565,6 +586,7 @@ sealed class ListDialog {
     data object NewGroup : ListDialog()
     data class RenameGroup(val group: BoardGroup) : ListDialog()
     data class DeleteGroup(val group: BoardGroup) : ListDialog()
+    data class MoveGroupToList(val group: BoardGroup) : ListDialog() // Choisir la liste d'arrivée (11-4)
     data object ClearDone : ListDialog()
     data object DeleteList : ListDialog()
 }

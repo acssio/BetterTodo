@@ -201,6 +201,15 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
         return changed.toFolder()
     }
 
+    override suspend fun moveFolder(folderId: String, position: Int) {
+        dao.folder(folderId) ?: throw notFound()
+        db.withTransaction {
+            val ids = Ordering.move(dao.folders().map { it.id }, folderId, position)
+            ids.forEachIndexed { index, id -> dao.setFolderPosition(id, index) }
+            record("PATCH", "/folders/$folderId", buildJsonObject { put("position", position) })
+        }
+    }
+
     override suspend fun deleteFolder(folderId: String) {
         dao.folder(folderId) ?: throw notFound()
         db.withTransaction {

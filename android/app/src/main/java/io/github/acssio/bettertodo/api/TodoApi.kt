@@ -35,6 +35,8 @@ interface TodoApi {
     suspend fun createFolder(name: String): Folder
     suspend fun renameFolder(folderId: String, name: String): Folder
     suspend fun setFolderCollapsed(folderId: String, collapsed: Boolean): Folder
+    /** Change la place d'un groupe de listes (11-4) : position comptée sans lui. */
+    suspend fun moveFolder(folderId: String, position: Int)
 
     /** Les listes du groupe sont gardées, hors groupe. */
     suspend fun deleteFolder(folderId: String)

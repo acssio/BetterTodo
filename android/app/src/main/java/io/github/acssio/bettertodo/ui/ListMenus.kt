@@ -97,6 +97,7 @@ fun ListMenu(model: BoardModel) {
                 if (model.canMoveGroup(shownGroup, 1)) {
                     MenuItem("Déplacer à droite", R.drawable.lucide_ic_arrow_right) { open = false; model.moveGroup(shownGroup, 1) }
                 }
+                MenuItem("Envoyer « ${shownGroup.name} » vers…", R.drawable.lucide_ic_folder_input) { open = false; model.askMoveGroupToList(shownGroup) }
                 MenuItem("Supprimer « ${shownGroup.name} »", R.drawable.lucide_ic_trash_2, danger = true) { open = false; model.askDeleteGroup(shownGroup) }
             }
         }
@@ -120,15 +121,26 @@ fun GroupMenu(group: BoardGroup, model: BoardModel) {
             if (model.canMoveGroup(group, 1)) {
                 MenuItem("Descendre", R.drawable.lucide_ic_arrow_down) { open = false; model.moveGroup(group, 1) }
             }
+            MenuItem("Envoyer vers une autre liste…", R.drawable.lucide_ic_folder_input) { open = false; model.askMoveGroupToList(group) }
             MenuItem("Supprimer le groupe", R.drawable.lucide_ic_trash_2, danger = true) { open = false; model.askDeleteGroup(group) }
         }
     }
 }
 
-/** Les boîtes de l'écran d'une liste (BoardModel.dialog). */
+/**
+ * Les boîtes de l'écran d'une liste (BoardModel.dialog).
+ * @param lists toutes les listes (pour « Envoyer vers une autre liste »)
+ */
 @Composable
-fun ListDialogs(model: BoardModel) {
+fun ListDialogs(model: BoardModel, lists: List<TodoList>) {
     when (val dialog = model.dialog) {
+        is ListDialog.MoveGroupToList ->
+            ListPickerDialog(
+                "Envoyer « ${dialog.group.name} » vers",
+                lists.filter { it.id != model.currentList.id },
+                onPick = { model.moveGroupToList(dialog.group, it) },
+                onDismiss = model::closeDialog,
+            )
         ListDialog.NewGroup ->
             NameDialog("Nouveau groupe", "Nom du groupe", "Créer", onConfirm = model::submitName, onDismiss = model::closeDialog)
         is ListDialog.RenameGroup ->
@@ -141,6 +153,39 @@ fun ListDialogs(model: BoardModel) {
             ConfirmDialog("Supprimer la liste ?", "Supprimer la liste « ${model.currentList.name} » et toutes ses tâches ?", "Supprimer", model::confirm, model::closeDialog)
         null -> {}
     }
+}
+
+/** Choisir une liste (icône et nom), par exemple pour y envoyer un groupe (11-4). */
+@Composable
+fun ListPickerDialog(title: String, lists: List<TodoList>, onPick: (TodoList) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            if (lists.isEmpty()) {
+                Text("Aucune autre liste.")
+            } else {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    lists.forEach { list ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onPick(list) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            ListIconBox(list)
+                            Text(list.name, fontSize = 15.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
 }
 
 /** Confirmation d'une action qui supprime (bouton en rouge). */

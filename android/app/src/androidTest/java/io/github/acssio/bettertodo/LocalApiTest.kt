@@ -123,6 +123,22 @@ class LocalApiTest {
     }
 
     @Test
+    fun ordreDesListesEtDesGroupesDeListes() = runBlocking {
+        val a = api.createFolder("A")
+        val b = api.createFolder("B")
+        api.moveFolder(b.id, 0)
+        assertEquals(listOf("B", "A"), api.folders().map { it.name })
+        expectError(404) { api.moveFolder("inconnu", 0) }
+
+        val x = api.createList("X", null)
+        api.createList("Y", null)
+        api.updateList(x.id, ListChanges().position(1)) // X après Y
+        assertEquals(listOf("Y", "X"), api.lists().filter { it.folderId == null }.sortedBy { it.position }.map { it.name })
+        api.updateList(x.id, ListChanges().folderId(a.id)) // Dans A, à la fin
+        assertEquals(a.id, api.lists().first { it.id == x.id }.folderId)
+    }
+
+    @Test
     fun deplacerUnGroupeVersUneAutreListe() = runBlocking {
         val source = api.createList("Source", null)
         val target = api.createList("Cible", null)
