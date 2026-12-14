@@ -130,12 +130,30 @@ class LocalApiTest {
         assertEquals(listOf("B", "A"), api.folders().map { it.name })
         expectError(404) { api.moveFolder("inconnu", 0) }
 
-        val x = api.createList("X", null)
+        // Premier niveau commun (13-2) : listes hors groupe et groupes de listes dans un seul ordre
+        suspend fun top(): List<String> {
+            val lists = api.lists().filter { it.folderId == null }.map { Triple(it.position, 0, it.name) }
+            val folders = api.folders().map { Triple(it.position, 1, it.name) }
+            return (lists + folders).sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
+        }
+        val x = api.createList("X", null) // À la fin du premier niveau, après les groupes de listes
         api.createList("Y", null)
-        api.updateList(x.id, ListChanges().position(1)) // X après Y
-        assertEquals(listOf("Y", "X"), api.lists().filter { it.folderId == null }.sortedBy { it.position }.map { it.name })
+        assertEquals(listOf("B", "A", "X", "Y"), top())
+        api.updateList(x.id, ListChanges().position(0)) // X tout en haut
+        assertEquals(listOf("X", "B", "A", "Y"), top())
+        api.moveFolder(a.id, 3) // A tout en bas, après Y
+        assertEquals(listOf("X", "B", "Y", "A"), top())
         api.updateList(x.id, ListChanges().folderId(a.id)) // Dans A, à la fin
         assertEquals(a.id, api.lists().first { it.id == x.id }.folderId)
+        assertEquals(listOf("B", "Y", "A"), top())
+        api.updateList(x.id, ListChanges().folderId(null).position(1)) // Ressort entre B et Y
+        assertEquals(listOf("B", "X", "Y", "A"), top())
+
+        // Supprimer un groupe de listes : ses listes prennent sa place, dans leur ordre
+        api.createList("Z1", b.id)
+        api.createList("Z2", b.id)
+        api.deleteFolder(b.id)
+        assertEquals(listOf("Z1", "Z2", "X", "Y", "A"), top())
     }
 
     @Test

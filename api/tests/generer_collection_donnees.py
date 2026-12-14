@@ -1,5 +1,5 @@
 """
-Génère la collection Postman des données (étape 2b, complétée en 3c-2b, 3e, 7-3, 7-5, 8-4, 9-1, 11-1 et 12).
+Génère la collection Postman des données (étape 2b, complétée en 3c-2b, 3e, 7-3, 7-5, 8-4, 9-1, 11-1, 12 et 13-2).
 
 Usage, depuis la racine du projet :
     python3 api/tests/generer_collection_donnees.py api/tests/bettertodo-api-donnees.postman_collection.json
@@ -607,6 +607,38 @@ req("Synchro : la tâche revient, la suppression est oubliée", "GET", "/sync?si
 req("Ordre retrouvé : Un, Deux, Trois", "GET", "/lists/{{undoList}}/board", tests=[
     status(200), J, "pm.test('ordre', () => pm.expect(b.groups[0].tasks.map(t => t.title)).to.eql(['Un', 'Deux', 'Trois']));"])
 req("Supprimer la liste « Annuler »", "DELETE", "/lists/{{undoList}}", tests=[status(204)])
+
+# --- Ordre commun du premier niveau (étape 13-2) : listes hors groupe et groupes de listes ---
+def top_position(kind, var, expected):
+    """Test : la position de l'élément {{var}} (liste ou groupe de listes) dans la réponse GET."""
+    return (f"pm.test('{kind} {{{{{var}}}}} en position {expected}', () => "
+            f"pm.expect(b.find(x => x.id === v('{var}')).position).to.eql({expected}));")
+
+req("Groupe de listes « Ordre »", "POST", "/folders", body={"name": "Ordre"}, tests=[
+    status(201), J, "pm.collectionVariables.set('topFolder', b.id); pm.collectionVariables.set('topEnd', b.position);"])
+req("Liste « Ordre » hors groupe : après le groupe de listes", "POST", "/lists", body={"name": "Ordre"}, tests=[
+    status(201), J, V, "pm.collectionVariables.set('topList', b.id);",
+    "pm.test('à la fin du premier niveau', () => pm.expect(b.position).to.eql(Number(v('topEnd')) + 1));"])
+req("Groupe de listes tout en haut", "PATCH", "/folders/{{topFolder}}", body={"position": 0}, tests=[
+    status(200), J, "pm.test('position 0', () => pm.expect(b.position).to.eql(0));"])
+req("Liste tout en haut, devant le groupe de listes", "PATCH", "/lists/{{topList}}", body={"position": 0}, tests=[
+    status(200), J, "pm.test('position 0', () => pm.expect(b.position).to.eql(0));"])
+req("Le groupe de listes est passé en 1", "GET", "/folders", tests=[status(200), J, V, top_position("groupe", "topFolder", 1)])
+req("La liste entre dans le groupe de listes", "PATCH", "/lists/{{topList}}", body={"folder_id": "{{topFolder}}"}, tests=[
+    status(200), J, "pm.test('position 0 dans le groupe', () => pm.expect(b.position).to.eql(0));"])
+req("Elle ressort, juste après le groupe de listes", "PATCH", "/lists/{{topList}}",
+    body={"folder_id": None, "position": 1}, tests=[
+        status(200), J, "pm.test('hors groupe, position 1', () => { pm.expect(b.folder_id).to.eql(null); pm.expect(b.position).to.eql(1); });"])
+req("Le groupe de listes est en 0", "GET", "/folders", tests=[status(200), J, V, top_position("groupe", "topFolder", 0)])
+req("Liste « Dedans » dans le groupe de listes", "POST", "/lists", body={"name": "Dedans", "folder_id": "{{topFolder}}"}, tests=[
+    status(201), J, "pm.collectionVariables.set('topInner', b.id);"])
+req("Supprimer le groupe de listes", "DELETE", "/folders/{{topFolder}}", tests=[status(204)])
+req("Sa liste prend sa place (0), l'autre suit (1)", "GET", "/lists", tests=[
+    status(200), J, V,
+    "pm.test('Dedans hors groupe', () => pm.expect(b.find(x => x.id === v('topInner')).folder_id).to.eql(null));",
+    top_position("liste", "topInner", 0), top_position("liste", "topList", 1)])
+req("Supprimer la liste « Ordre »", "DELETE", "/lists/{{topList}}", tests=[status(204)])
+req("Supprimer la liste « Dedans »", "DELETE", "/lists/{{topInner}}", tests=[status(204)])
 
 # --- Ménage : l'admin supprime les deux comptes de test (et toutes leurs données) ---
 req("Admin supprime le compte A", "DELETE", "/admin/users/{{tokenId}}", token="adminToken", tests=[status(204)])

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -53,12 +54,21 @@ const listSelect = `
 	        WHERE g.list_id = l.id AND NOT t.done)
 	FROM lists l`
 
-// Les listes sont ordonnées dans leur groupe de listes : $1 = utilisateur, $2 = folder_id (ou NULL)
+// Les listes sont ordonnées dans leur groupe de listes : $1 = utilisateur, $2 = folder_id.
+// Les listes hors groupe sont au premier niveau, avec les groupes de listes : moveTopLevel (13-2).
 var listOrdering = ordering{
 	table:  "lists",
 	column: "position",
 	siblings: `SELECT id FROM lists WHERE user_id = $1 AND folder_id IS NOT DISTINCT FROM $2
 	           ORDER BY position, created_at`,
+}
+
+// moveList place une liste à l'index position : dans son groupe de listes, ou au premier niveau (13-2)
+func moveList(ctx context.Context, tx pgx.Tx, userID string, folderID *string, id string, position int) error {
+	if folderID == nil {
+		return moveTopLevel(ctx, tx, userID, id, position)
+	}
+	return listOrdering.move(ctx, tx, []any{userID, *folderID}, id, position)
 }
 
 func scanList(row pgx.Row) (list, error) {
@@ -168,8 +178,8 @@ func (h *ListHandler) Create(w http.ResponseWriter, r *http.Request) {
 			`INSERT INTO lists (id, user_id, folder_id, name, color, icon, default_view, position)
 			 VALUES (COALESCE($7::uuid, gen_random_uuid()), $1, $2, $3, $4, $5,
 			         COALESCE($6, (SELECT default_view FROM users WHERE id = $1)),
-			         (SELECT COALESCE(MAX(position) + 1, 0) FROM lists
-			          WHERE user_id = $1 AND folder_id IS NOT DISTINCT FROM $2))
+			         CASE WHEN $2::uuid IS NULL THEN `+sqlTopLevelEnd+`
+			              ELSE (SELECT COALESCE(MAX(position) + 1, 0) FROM lists WHERE user_id = $1 AND folder_id = $2) END)
 			 RETURNING id`,
 			userID, req.FolderID, name, color, icon, req.DefaultView, req.ID).Scan(&id)
 		if err != nil {
@@ -189,7 +199,7 @@ func (h *ListHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if req.Position != nil {
-			if err := listOrdering.move(ctx, tx, []any{userID, req.FolderID}, id, *req.Position); err != nil {
+			if err := moveList(ctx, tx, userID, req.FolderID, id, *req.Position); err != nil {
 				return err
 			}
 		}
@@ -296,7 +306,7 @@ func (h *ListHandler) Update(w http.ResponseWriter, r *http.Request) {
 			if err := tx.QueryRow(ctx, `SELECT folder_id FROM lists WHERE id = $1`, id).Scan(&folderID); err != nil {
 				return err
 			}
-			return listOrdering.move(ctx, tx, []any{userID, folderID}, id, position)
+			return moveList(ctx, tx, userID, folderID, id, position)
 		}
 		return nil
 	})

@@ -6532,7 +6532,402 @@
       ]
     },
     {
-      "name": "214 Admin supprime le compte A",
+      "name": "214 Groupe de listes « Ordre »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/folders",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ordre\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('topFolder', b.id); pm.collectionVariables.set('topEnd', b.position);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "215 Liste « Ordre » hors groupe : après le groupe de listes",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/lists",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ordre\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.collectionVariables.set('topList', b.id);",
+              "pm.test('à la fin du premier niveau', () => pm.expect(b.position).to.eql(Number(v('topEnd')) + 1));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "216 Groupe de listes tout en haut",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/folders/{{topFolder}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"position\": 0\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('position 0', () => pm.expect(b.position).to.eql(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "217 Liste tout en haut, devant le groupe de listes",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/lists/{{topList}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"position\": 0\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('position 0', () => pm.expect(b.position).to.eql(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "218 Le groupe de listes est passé en 1",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/folders",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('groupe {{topFolder}} en position 1', () => pm.expect(b.find(x => x.id === v('topFolder')).position).to.eql(1));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "219 La liste entre dans le groupe de listes",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/lists/{{topList}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"folder_id\": \"{{topFolder}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('position 0 dans le groupe', () => pm.expect(b.position).to.eql(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "220 Elle ressort, juste après le groupe de listes",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/lists/{{topList}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"folder_id\": null,\n  \"position\": 1\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('hors groupe, position 1', () => { pm.expect(b.folder_id).to.eql(null); pm.expect(b.position).to.eql(1); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "221 Le groupe de listes est en 0",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/folders",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('groupe {{topFolder}} en position 0', () => pm.expect(b.find(x => x.id === v('topFolder')).position).to.eql(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "222 Liste « Dedans » dans le groupe de listes",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/lists",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Dedans\",\n  \"folder_id\": \"{{topFolder}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('topInner', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "223 Supprimer le groupe de listes",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/folders/{{topFolder}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "224 Sa liste prend sa place (0), l'autre suit (1)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('Dedans hors groupe', () => pm.expect(b.find(x => x.id === v('topInner')).folder_id).to.eql(null));",
+              "pm.test('liste {{topInner}} en position 0', () => pm.expect(b.find(x => x.id === v('topInner')).position).to.eql(0));",
+              "pm.test('liste {{topList}} en position 1', () => pm.expect(b.find(x => x.id === v('topList')).position).to.eql(1));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "225 Supprimer la liste « Ordre »",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/lists/{{topList}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "226 Supprimer la liste « Dedans »",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/lists/{{topInner}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "227 Admin supprime le compte A",
       "request": {
         "method": "DELETE",
         "url": "{{baseUrl}}/admin/users/{{tokenId}}",
@@ -6556,7 +6951,7 @@
       ]
     },
     {
-      "name": "215 Admin supprime le compte B",
+      "name": "228 Admin supprime le compte B",
       "request": {
         "method": "DELETE",
         "url": "{{baseUrl}}/admin/users/{{tokenBId}}",
@@ -6580,7 +6975,7 @@
       ]
     },
     {
-      "name": "216 La session de B ne marche plus",
+      "name": "229 La session de B ne marche plus",
       "request": {
         "method": "GET",
         "url": "{{baseUrl}}/lists",
