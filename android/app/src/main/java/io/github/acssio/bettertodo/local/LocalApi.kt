@@ -331,6 +331,23 @@ class LocalApi(private val db: LocalDatabase) : TodoApi {
         }
     }
 
+    /** PATCH /groups/{id} avec list_id, comme le serveur : même liste sans position = rien ne bouge. */
+    override suspend fun moveGroupToList(groupId: String, listId: String, position: Int?) {
+        val group = dao.group(groupId) ?: throw notFound()
+        if (dao.list(listId) == null) throw badRequest("Liste inconnue")
+        db.withTransaction {
+            if (listId != group.listId || position != null) {
+                dao.updateGroup(group.copy(listId = listId)) // Les tâches suivent : elles sont rattachées au groupe
+                val ids = Ordering.move(dao.groupsOf(listId).map { it.id }, groupId, position ?: Ordering.END)
+                ids.forEachIndexed { index, id -> dao.setGroupPosition(id, index) }
+            }
+            record("PATCH", "/groups/$groupId", buildJsonObject {
+                put("list_id", listId)
+                if (position != null) put("position", position)
+            })
+        }
+    }
+
     override suspend fun deleteGroup(groupId: String) {
         dao.group(groupId) ?: throw notFound()
         db.withTransaction {

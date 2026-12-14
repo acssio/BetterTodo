@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4 et 9-1)",
+    "name": "BetterTodo API – données (étapes 2b, 3c-2b, 3e, 8-4, 9-1 et 11-1)",
     "description": "Listes, groupes, tâches, tags, niveaux d'urgence, ordre et isolation entre utilisateurs. À lancer dans l'ordre, avec --env-var adminEmail=… --env-var adminPassword=… (voir docs/etapes/02b-api-donnees.md et 03e-admin-et-icones.md).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -5575,7 +5575,611 @@
       ]
     },
     {
-      "name": "182 Admin supprime le compte A",
+      "name": "182 Liste « Source »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/lists",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Source\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('mvSource', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "183 Liste « Cible »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/lists",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Cible\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('mvTarget', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "184 Son groupe par défaut",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists/{{mvTarget}}/board",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('mvTargetGroup', b.groups[0].id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "185 Groupe « Voyage » dans Source",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/lists/{{mvSource}}/groups",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Voyage\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('mvGroup', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "186 Tâche « Valise »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{mvGroup}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Valise\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('mvTask', b.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "187 Sous-tâche « Chaussettes »",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/groups/{{mvGroup}}/tasks",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Chaussettes\",\n  \"parent_id\": \"{{mvTask}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "188 Curseur avant le déplacement",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/sync",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.collectionVariables.set('cursorMove', b.cursor);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "189 Déplacer Voyage dans Cible (à la fin)",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/groups/{{mvGroup}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"list_id\": \"{{mvTarget}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('nouvelle liste', () => pm.expect(b.list_id).to.eql(v('mvTarget')));",
+              "pm.test('après le groupe par défaut', () => pm.expect(b.position).to.eql(1));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "190 Cible : deux groupes, les tâches ont suivi",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists/{{mvTarget}}/board",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('Tâches, Voyage', () => pm.expect(b.groups.map(g => g.name)).to.eql(['Tâches', 'Voyage']));",
+              "pm.test('Valise et sa sous-tâche', () => pm.expect(b.groups[1].tasks.map(t => t.title)).to.eql(['Valise', 'Chaussettes']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "191 Source : il ne reste que son groupe par défaut",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists/{{mvSource}}/board",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('Tâches', () => pm.expect(b.groups.map(g => g.name)).to.eql(['Tâches']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "192 Compteurs des listes à jour",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "const count = id => b.find(l => l.id === v(id)).open_tasks;",
+              "pm.test('Source 0, Cible 2', () => pm.expect([count('mvSource'), count('mvTarget')]).to.eql([0, 2]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "193 Synchro : le groupe a changé de liste",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/sync?since={{cursorMove}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "const v = k => pm.collectionVariables.get(k);",
+              "pm.test('list_id = Cible', () => pm.expect(b.groups.find(g => g.id === v('mvGroup')).list_id).to.eql(v('mvTarget')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "194 Même liste sans position : le groupe ne bouge pas",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/groups/{{mvTargetGroup}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"list_id\": \"{{mvTarget}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('toujours en tête', () => pm.expect(b.position).to.eql(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "195 Retour dans Source, en tête",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/groups/{{mvGroup}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"list_id\": \"{{mvSource}}\",\n  \"position\": 0\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('position 0', () => pm.expect(b.position).to.eql(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "196 Source : Voyage, Tâches",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/lists/{{mvSource}}/board",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('ordre', () => pm.expect(b.groups.map(g => g.name)).to.eql(['Voyage', 'Tâches']));",
+              "pm.test('positions 0, 1', () => pm.expect(b.groups.map(g => g.position)).to.eql([0, 1]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "197 list_id null : refusé",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/groups/{{mvGroup}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"list_id\": null\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "198 Liste d'un autre compte : refusée",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/groups/{{mvGroup}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"list_id\": \"{{listOfB}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));",
+              "pm.test('message clair', () => pm.expect(pm.response.json().error).to.eql('Liste inconnue'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "199 B ne peut pas prendre le groupe de A",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/groups/{{mvGroup}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"list_id\": \"{{listOfB}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "200 Supprimer la liste « Source »",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/lists/{{mvSource}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "201 Supprimer la liste « Cible »",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/lists/{{mvTarget}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "202 Admin supprime le compte A",
       "request": {
         "method": "DELETE",
         "url": "{{baseUrl}}/admin/users/{{tokenId}}",
@@ -5599,7 +6203,7 @@
       ]
     },
     {
-      "name": "183 Admin supprime le compte B",
+      "name": "203 Admin supprime le compte B",
       "request": {
         "method": "DELETE",
         "url": "{{baseUrl}}/admin/users/{{tokenBId}}",
@@ -5623,7 +6227,7 @@
       ]
     },
     {
-      "name": "184 La session de B ne marche plus",
+      "name": "204 La session de B ne marche plus",
       "request": {
         "method": "GET",
         "url": "{{baseUrl}}/lists",
