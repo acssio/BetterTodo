@@ -295,21 +295,40 @@
     box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-/* Réordonner en glissant (11-3) : trait bleu avant / après, élément glissé estompé */
-.sidebar-item.list-drop-before {
-    box-shadow: inset 0 2px 0 var(--accent);
+/* Réordonner en glissant (11-3) : élément glissé estompé, et ligne bleue entre deux éléments,
+   au milieu des 2 px d'espace, comme la ligne de dépôt d'une tâche (13-1) */
+.sidebar-folder {
+    position: relative; /* Pour placer la ligne */
 }
 
-.sidebar-item.list-drop-after {
-    box-shadow: inset 0 -2px 0 var(--accent);
+.list-drop-before::before,
+.list-drop-after::after,
+.folder-drop-before::before,
+.folder-drop-after::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+    z-index: 1;
 }
 
-.sidebar-folder.folder-drop-before {
-    box-shadow: 0 -2px 0 var(--accent);
+.list-drop-before::before,
+.folder-drop-before::before {
+    top: -2.5px;
 }
 
-.sidebar-folder.folder-drop-after {
-    box-shadow: 0 2px 0 var(--accent);
+.list-drop-after::after,
+.folder-drop-after::after {
+    bottom: -2.5px;
+}
+
+.sidebar-item.indented.list-drop-before::before,
+.sidebar-item.indented.list-drop-after::after {
+    left: 24px; /* Aligné sur les listes du groupe */
 }
 
 .sidebar-folder-head.task-drop {
@@ -317,8 +336,21 @@
     border-radius: 6px;
 }
 
-.sidebar-label.root-drop {
-    box-shadow: inset 0 -2px 0 var(--accent);
+/* Liste posée sur le titre « Listes » : ligne au-dessus de la première liste */
+.sidebar-label {
+    position: relative;
+}
+
+.sidebar-label.root-drop::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    bottom: -2.5px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
 }
 
 .side-dragging {

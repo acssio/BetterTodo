@@ -16,7 +16,6 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    overflow: hidden;
     transition: border-color 0.1s;
 }
 
@@ -26,6 +25,7 @@
 
 .section-head {
     padding: 10px 12px 10px 16px;
+    border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0; /* La section ne coupe plus ce qui dépasse (13-1) */
     background: var(--sidebar);
     border-bottom: 1px solid var(--border);
 }
